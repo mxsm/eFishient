@@ -1,0 +1,25 @@
+{
+  "packCatalog": "packs/catalog.txt",
+  "samplePack": "samples/walklight.json",
+  "trayIcon": "icons/tray.png",
+  "widget": "widget",
+  "source": "source",
+  "design": "design",
+  "classicWeb": [
+    "classic/walklight-frames.js",
+    "classic/walklight-player.js",
+    "classic/walklight-picker.js",
+    "classic/walklight-walk.png",
+    "classic/walklight-alert.png",
+    "classic/walklight-rest.png",
+    "classic/walklight-tools.png",
+    "classic/walklight-gaits-patrol.png",
+    "classic/walklight-gaits-brisk.png",
+    "classic/walklight-gaits-scout.png",
+    "classic/walklight-think-balance.png",
+    "classic/walklight-think-angle.png",
+    "classic/walklight-think-thread.png",
+    "classic/walklight-think-fold.png",
+    "classic/走走灯-五态动画.html"
+  ]
+}

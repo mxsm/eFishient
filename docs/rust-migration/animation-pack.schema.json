@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "eFishient 动画包 v1",
+  "type": "object",
+  "required": ["schemaVersion", "id", "name", "atlas", "frameSize", "columns", "slots", "clips"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "id": { "type": "string", "minLength": 1, "description": "动画包的稳定标识。" },
+    "name": { "type": "string", "minLength": 1, "description": "显示给用户的名称。" },
+    "atlas": {
+      "type": "string",
+      "pattern": "^[-A-Za-z0-9_.]+\\.[pP][nN][gG]$",
+      "description": "与清单处于同一目录的 PNG 图集文件名。"
+    },
+    "frameSize": {
+      "type": "array",
+      "description": "每格的像素宽度和高度，顺序为 [宽, 高]。",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": { "type": "integer", "minimum": 1, "maximum": 2048 }
+    },
+    "columns": { "type": "integer", "minimum": 1 },
+    "slots": {
+      "type": "object",
+      "description": "每个状态各自引用同一份清单内的一个剪辑名，多个状态可以共用剪辑。",
+      "required": ["working", "waiting", "attention", "stopped", "offline"],
+      "propertyNames": {
+        "enum": ["working", "waiting", "attention", "stopped", "offline", "tool.local", "tool.network", "lifecycle.deleted"]
+      },
+      "additionalProperties": { "$ref": "#/$defs/clipName" }
+    },
+    "clips": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "$ref": "#/$defs/clipName" },
+      "additionalProperties": { "$ref": "#/$defs/clip" }
+    }
+  },
+  "$defs": {
+    "clipName": { "type": "string", "minLength": 1 },
+    "clip": {
+      "type": "object",
+      "required": ["frames", "fps", "loop"],
+      "additionalProperties": false,
+      "properties": {
+        "frames": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "integer", "minimum": 0 },
+          "description": "按播放顺序排列的图集格号，从零起按行编号。重复的格号可以延长停留。"
+        },
+        "fps": { "type": "number", "exclusiveMinimum": 0, "maximum": 240 },
+        "loop": { "type": "boolean", "description": "true 循环播放，false 播放一次。" }
+      }
+    }
+  },
+  "$comment": "加载器还需验证每个 slot 引用的剪辑存在，lifecycle.deleted 引用单次播放剪辑，PNG 宽度等于单格宽度乘以列数、图集高度可整除单格高度，以及所有剪辑内的格号均小于图集总格数。"
+}

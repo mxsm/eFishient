@@ -1,0 +1,262 @@
+//! Opt-in native integration. This thread and all HWNDs use a private desktop.
+//! The input is an in-memory fixture; no receiver, observer, tray or preferences are opened.
+use super::*;
+use crate::live_feed::Session;
+use std::{fs, path::Path};
+use windows::Win32::System::StationsAndDesktops::*;
+use windows::Win32::System::Threading::GetCurrentThreadId;
+
+struct PrivateDesktop {
+    previous: HDESK,
+    current: HDESK,
+}
+
+impl PrivateDesktop {
+    fn new() -> windows::core::Result<Self> {
+        unsafe {
+            let previous = GetThreadDesktop(GetCurrentThreadId())?;
+            let current = CreateDesktopW(
+                &HSTRING::from(format!("eFishient-Live-Test-{}", std::process::id())),
+                PCWSTR::null(),
+                None,
+                DESKTOP_CONTROL_FLAGS(0),
+                DESKTOP_CREATEWINDOW.0
+                    | DESKTOP_READOBJECTS.0
+                    | DESKTOP_WRITEOBJECTS.0
+                    | DESKTOP_ENUMERATE.0,
+                None,
+            )?;
+            let guard = Self { previous, current };
+            SetThreadDesktop(current)?;
+            Ok(guard)
+        }
+    }
+}
+
+impl Drop for PrivateDesktop {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = SetThreadDesktop(self.previous);
+            let _ = CloseDesktop(self.current);
+        }
+    }
+}
+
+fn windows_on_test_thread() -> Vec<(HWND, String)> {
+    unsafe extern "system" fn collect(hwnd: HWND, lp: LPARAM) -> windows::core::BOOL {
+        let mut buf = [0; 128];
+        unsafe {
+            let n = GetClassNameW(hwnd, &mut buf);
+            if String::from_utf16_lossy(&buf[..n as usize]) == "eFishient.Pet"
+                && IsWindowVisible(hwnd).as_bool()
+            {
+                let len = GetWindowTextW(hwnd, &mut buf);
+                let rows = &mut *(lp.0 as *mut Vec<(HWND, String)>);
+                rows.push((hwnd, String::from_utf16_lossy(&buf[..len as usize])));
+            }
+        }
+        true.into()
+    }
+    let mut rows = vec![];
+    unsafe {
+        let _ = EnumThreadWindows(
+            GetCurrentThreadId(),
+            Some(collect),
+            LPARAM((&mut rows as *mut Vec<_>) as isize),
+        );
+    }
+    rows
+}
+
+fn sample(rows: Vec<Session>) -> Snapshot {
+    Snapshot {
+        rows,
+        ports: vec![1],
+        ..Default::default()
+    }
+}
+
+#[test]
+#[ignore = "exercises live Win32 windows on a private desktop with an isolated feed"]
+fn live_windows_reconcile_titles_approval_state_and_stopped_retention() {
+    let _desktop = PrivateDesktop::new().unwrap();
+    let small = Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/samples/walklight.json");
+    let pack = Pack::load(&small).unwrap();
+    let forge = CLIP_FIRST + pack.clip_names().position(|id| id == "forge").unwrap();
+    let stop_and_exit = Duration::from_secs_f64(1.0 + pack.clip_duration("bloom").unwrap());
+    let platform = Platform::init().unwrap();
+    let trace =
+        std::env::temp_dir().join(format!("efishient-live-test-{}.jsonl", std::process::id()));
+    let mut a = Session {
+        id: "test-a".into(),
+        title: "相同标题".into(),
+        state: "working".into(),
+        observation: "running_tool".into(),
+        tool_kind: "local".into(),
+        turn: "A".into(),
+        ..Default::default()
+    };
+    let mut b = Session {
+        id: "test-b".into(),
+        title: a.title.clone(),
+        state: "waiting".into(),
+        turn: "B".into(),
+        subagent: true,
+        ..Default::default()
+    };
+    let c = Session {
+        id: "test-c".into(),
+        title: a.title.clone(),
+        state: "working".into(),
+        observation: "running_tool".into(),
+        tool_kind: "network".into(),
+        turn: "C".into(),
+        subagent: true,
+        ..Default::default()
+    };
+    let mut stage = 0;
+    let mut first_handles = Vec::new();
+    let mut active = None;
+    let mut ended_at = None;
+    let mut preview_at = None;
+    run_live_inner(
+        vec![pack],
+        NativeOptions {
+            trace: Some(trace.clone()),
+            exit_after_ms: Some(9000),
+        },
+        platform,
+        None,
+        || {
+            let views = windows_on_test_thread();
+            match stage {
+                0 => {}
+                1 if views.len() == 3 && views.iter().all(|(_, s)| s == "相同标题") => {
+                    first_handles = views.iter().map(|(h, _)| *h).collect();
+                    assert_eq!(
+                        first_handles
+                            .iter()
+                            .map(|h| h.0)
+                            .collect::<HashSet<_>>()
+                            .len(),
+                        3
+                    );
+                    a.title = "已改名的会话".into();
+                    a.state = "attention".into();
+                    a.tool_kind.clear();
+                    a.observation.clear();
+                    b.state = "stopped".into();
+                    b.age = Some(59.0);
+                    ended_at = Some(Instant::now());
+                }
+                2 if views.len() == 3 && views.iter().any(|(_, s)| s == &a.title) => {
+                    assert!(views.iter().all(|(h, _)| first_handles.contains(h)));
+                    active = views.iter().find(|(_, s)| s == &a.title).map(|(h, _)| *h);
+                    stage += 1;
+                    // A SessionEnd can remove the row while its desktop window is still sitting.
+                    return Some(Ok(sample(vec![a.clone(), c.clone()])));
+                }
+                3 if views.len() == 2
+                    && views.iter().any(|(h, _)| Some(*h) == active)
+                    && ended_at.unwrap().elapsed() >= stop_and_exit =>
+                {
+                    a.state = "working".into();
+                    a.observation = "running_tool".into();
+                    a.tool_kind = "network".into();
+                    b.state = "waiting".into();
+                    b.turn = "new-B".into();
+                    b.age = Some(0.);
+                }
+                4 if views.len() == 3 && views.iter().any(|(h, _)| Some(*h) == active) => {
+                    a.tool_kind.clear();
+                    a.observation.clear();
+                }
+                5 => {
+                    queue(active.unwrap(), Input::MenuChoice(forge));
+                    preview_at = Some(Instant::now());
+                    stage += 1;
+                    return None;
+                }
+                6 if preview_at.unwrap().elapsed() >= Duration::from_millis(350) => {
+                    queue(active.unwrap(), Input::MenuChoice(AUTO));
+                    stage += 1;
+                    unsafe {
+                        PostQuitMessage(0);
+                    }
+                    return None;
+                }
+                _ => return None,
+            }
+            stage += 1;
+            Some(Ok(sample(vec![a.clone(), b.clone(), c.clone()])))
+        },
+    )
+    .unwrap();
+    let frames = fs::read_to_string(&trace).unwrap();
+    let rows = frames
+        .lines()
+        .map(|s| serde_json::from_str::<serde_json::Value>(s).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        stage, 7,
+        "private windows did not complete the expected lifecycle; trace {trace:?}"
+    );
+    let slots = rows
+        .iter()
+        .filter(|v| v["session"] == "test-a" && v["event"] == "session")
+        .filter_map(|v| v["slot"].as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        slots,
+        [
+            "tool.local",
+            "attention",
+            "tool.network",
+            "working",
+            "working"
+        ]
+    );
+    let preview = rows
+        .iter()
+        .find(|r| r["session"] == "test-a" && r["preview"] == true)
+        .unwrap();
+    let resumed = rows
+        .iter()
+        .rev()
+        .find(|r| r["session"] == "test-a")
+        .unwrap();
+    assert_eq!(preview["clip"], "forge");
+    assert_eq!(resumed["clip"], "step");
+    assert_eq!(preview["screen_x"], resumed["screen_x"]);
+    assert_eq!(preview["screen_y"], resumed["screen_y"]);
+    assert_ne!(preview["phase"], resumed["phase"]);
+    let lifecycle: Vec<_> = rows.iter().filter(|v| v["session"] == "test-b").collect();
+    let steps: Vec<_> = lifecycle
+        .iter()
+        .map(|v| v["slot"].as_str().unwrap_or("hidden"))
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            "waiting",
+            "stopped",
+            "lifecycle.retired",
+            "hidden",
+            "waiting"
+        ]
+    );
+    let retiring = lifecycle[2];
+    assert_eq!(retiring["state"], "stopped");
+    assert_eq!(retiring["clip"], "bloom");
+    assert_eq!(retiring["visible"], true);
+    assert_eq!(retiring["hwnd"], lifecycle[1]["hwnd"]);
+    let sibling: Vec<_> = rows.iter().filter(|v| v["session"] == "test-c").collect();
+    assert_eq!(sibling.len(), 1);
+    assert_eq!(sibling[0]["slot"], "tool.network");
+    assert_eq!(sibling[0]["visible"], true);
+    assert!(!rows.iter().any(|v| v["slot"] == "lifecycle.deleted"));
+    println!(
+        "Private desktop verified one parent and two subagent HWNDs, independent exit and revival, and uninterrupted sibling activity."
+    );
+    fs::remove_file(trace).unwrap();
+}

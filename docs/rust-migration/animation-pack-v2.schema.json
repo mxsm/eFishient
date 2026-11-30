@@ -1,0 +1,295 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "eFishient 多图集动画包 v2",
+  "description": "桌面播放器离线使用的 PNG 图集。每段引用一张页，格号从零起，先行后列。不同页可使用不同格宽与格高。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "id",
+    "name",
+    "pages",
+    "slots",
+    "clips"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 2
+    },
+    "id": {
+      "$ref": "#/$defs/name"
+    },
+    "name": {
+      "$ref": "#/$defs/name"
+    },
+    "pages": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "items": {
+        "$ref": "#/$defs/page"
+      }
+    },
+    "slots": {
+      "type": "object",
+      "required": [
+        "working",
+        "waiting",
+        "attention",
+        "stopped",
+        "offline"
+      ],
+      "propertyNames": {
+        "enum": [
+          "working",
+          "waiting",
+          "attention",
+          "stopped",
+          "offline",
+          "tool.local",
+          "tool.network",
+          "lifecycle.deleted"
+        ]
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/name"
+      }
+    },
+    "clips": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/clip"
+      }
+    },
+    "playback": {
+      "$ref": "#/$defs/playback"
+    }
+  },
+  "$defs": {
+    "name": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "atlas",
+        "frameSize",
+        "columns"
+      ],
+      "properties": {
+        "atlas": {
+          "type": "string",
+          "pattern": "^[-A-Za-z0-9_.]+\\.[pP][nN][gG]$",
+          "description": "清单同目录的 PNG 文件名，各页使用不同文件名。"
+        },
+        "frameSize": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2048
+          }
+        },
+        "columns": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "clip": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "page",
+        "frames",
+        "fps",
+        "loop"
+      ],
+      "properties": {
+        "page": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 63
+        },
+        "label": {
+          "$ref": "#/$defs/name"
+        },
+        "group": {
+          "$ref": "#/$defs/name"
+        },
+        "frames": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "fps": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 240
+        },
+        "loop": {
+          "type": "boolean"
+        }
+      }
+    },
+    "stateMap": {
+      "type": "object",
+      "propertyNames": {
+        "enum": [
+          "working",
+          "waiting",
+          "attention",
+          "stopped",
+          "offline",
+          "tool.local",
+          "tool.network"
+        ]
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/name"
+      }
+    },
+    "choice": {
+      "type": "object",
+      "required": [
+        "clip",
+        "duration"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "clip": {
+          "$ref": "#/$defs/name"
+        },
+        "duration": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "动作在当前时间线上的时长，单位秒。"
+        }
+      }
+    },
+    "cue": {
+      "type": "object",
+      "required": [
+        "at",
+        "choices"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "type": "number",
+          "minimum": 0
+        },
+        "jitter": {
+          "type": "number",
+          "minimum": 0
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "choices": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/choice"
+          }
+        },
+        "once": {
+          "$ref": "#/$defs/choice"
+        }
+      }
+    },
+    "stage": {
+      "type": "object",
+      "required": [
+        "start",
+        "cues"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "start": {
+          "type": "number",
+          "minimum": 0
+        },
+        "period": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "cues": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/cue"
+          }
+        }
+      }
+    },
+    "gait": {
+      "type": "object",
+      "required": [
+        "clip"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "clip": {
+          "$ref": "#/$defs/name"
+        },
+        "turn": {
+          "$ref": "#/$defs/name"
+        },
+        "entry": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "playback": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "gaits": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/gait"
+          }
+        },
+        "thinking": {
+          "type": "array",
+          "description": "用不同的片段 ID 指定候选动作。每次进入思考时抽取一个，循环到本次思考结束。阶段对象数组仍按时间线播放。",
+          "anyOf": [
+            {
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/name"
+              }
+            },
+            {
+              "items": {
+                "$ref": "#/$defs/stage"
+              }
+            }
+          ]
+        },
+        "departures": {
+          "$ref": "#/$defs/stateMap"
+        },
+        "settles": {
+          "$ref": "#/$defs/stateMap"
+        }
+      }
+    }
+  },
+  "$comment": "文件间校验由播放器执行。检查图集边界、页内格号、所有剪辑引用和时间线，lifecycle.deleted 基础片段只播放一次。每页解码最大 64 MiB，整包最大 384 MiB。"
+}

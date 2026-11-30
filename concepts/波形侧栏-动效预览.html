@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>波形侧栏 · eFishient 动态设计草图</title>
+<style>
+  :root{--ink:#232c29;--muted:#54605a;--edge:#c9cfc5;--paper:#f2f2e9;--mint:#8ee6be;--sans:"Inter","Segoe UI","Microsoft YaHei UI",sans-serif;--mono:"IBM Plex Mono",Consolas,monospace}
+  *{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--paper);font:15px/1.6 var(--sans)}button,input{font:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible{outline:3px solid #187156;outline-offset:3px}[hidden]{display:none!important}
+  .sheet{width:min(1256px,calc(100% - 8vw));margin:0 auto}.mast{display:flex;align-items:center;gap:12px;padding:21px 0 17px;border-bottom:1px solid var(--edge);color:var(--muted);font-size:12px}.brand{font-size:19px;line-height:1;font-weight:750;letter-spacing:-.06em;color:var(--ink)}.mast .rule{width:1px;height:15px;background:var(--edge)}
+  .intro{display:flex;align-items:flex-end;justify-content:space-between;gap:28px;padding:27px 0 23px}.intro h1{margin:0;font-size:clamp(35px,4.5vw,58px);line-height:1.08;letter-spacing:-.065em;font-weight:690}.intro p{margin:0;color:var(--muted);max-width:33em;font-size:14px}
+  .screen{position:relative;isolation:isolate;overflow:hidden;height:clamp(430px,57vh,630px);border:1px solid #9da99d;border-radius:12px;background:radial-gradient(ellipse at 8% -15%,#e7e6d2 0,transparent 60%),linear-gradient(157deg,#b5c5b4,#aebfad 46%,#738e7f 100%);box-shadow:0 6px 18px #344d3b13}.terrain{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.desk{position:absolute;inset:0 0 35px;overflow:hidden}.desk-hint{position:absolute;left:24px;bottom:18px;max-width:59%;color:#303f36;font-size:12px;line-height:1.65;text-shadow:0 0 12px #faf3d5;pointer-events:none}
+  .taskbar{position:absolute;bottom:0;width:100%;height:35px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:0 15px;background:#e7eadcdc;border-top:1px solid #edf0e5a6;color:#49564c;font:10px/1 var(--mono),var(--sans);letter-spacing:.045em}.task-center{display:flex;align-items:center;gap:16px}.taskbar time{justify-self:end}.win-mark{display:grid;grid-template-columns:repeat(2,6px);gap:1px}.win-mark i{height:6px;background:#456961}.search-mark{width:11px;height:11px;border:1.5px solid #546359;border-radius:50%;position:relative}.search-mark:after{content:"";position:absolute;width:5px;height:1.5px;background:#546359;right:-4px;bottom:-2px;transform:rotate(48deg)}.shell-mark{background:#35413b;color:#eff3e6;border-radius:2px;font:bold 9px/14px var(--mono);padding:0 3px}
+  .float{position:absolute;right:22px;top:22px;width:min(302px,calc(100% - 20px));max-height:calc(100% - 14px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#61716a #222a28;border-radius:12px;border:1px solid #58625a;background:#202724;color:#f1f2e6;box-shadow:0 14px 32px #1b30262f,0 2px 6px #1d282c3b;z-index:1;color-scheme:dark}.float-header{display:flex;align-items:center;gap:6px;padding:7px 9px;border-bottom:1px solid #414a44;background:#29312c}.grip{display:flex;gap:10px;align-items:center;flex:1;min-width:0;padding:7px 4px;border:0;background:none;color:#f2f4e9;font-size:14px;text-align:left;font-weight:650;cursor:grab;user-select:none;touch-action:none}.grip:active{cursor:grabbing}.grip-icon{width:10px;height:15px;background:radial-gradient(circle,#9aad9c 1px,transparent 1.2px);background-size:4px 5px}.toggle{flex:none;border:1px solid #5b695e;border-radius:5px;padding:4px 8px;background:transparent;color:#ecf1e6;font-size:11px}.toggle:hover,.toggle[aria-expanded=true]{background:#3a473f}.toggle:after{content:"";display:inline-block;vertical-align:3px;width:5px;height:5px;margin-left:7px;border-right:1px solid;border-bottom:1px solid;transform:rotate(45deg)}.toggle[aria-expanded=true]:after{vertical-align:0;transform:rotate(225deg)}.float :focus-visible{outline-color:var(--mint);outline-offset:1px}
+  .chooser{margin:0;padding:9px 14px 11px;border:0;border-bottom:1px solid #475349;background:#2a332d}.chooser label{display:flex;align-items:center;gap:9px;padding:3px 0;font-size:13px;cursor:pointer}.chooser input{accent-color:#95dbb7;width:15px;height:15px}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .signals{margin:0;padding:0 14px;list-style:none}.signal{padding:12px 0 11px}.signal+.signal{border-top:1px solid #404942}.signal-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px}.name{font-size:14px;line-height:1.5;font-weight:640;overflow-wrap:anywhere}.status{flex:none;font-size:11px;color:#cad3c3}.signal[data-state=working] .status{color:#8fe5bd}.signal[data-state=attention] .status{color:#f7c781}.scope{display:block;width:100%;height:39px;margin-top:5px;border-radius:3px;background-color:#1a211d;background-image:linear-gradient(to right,#9bbaa20c 1px,transparent 1px),linear-gradient(#9bbaa20a 1px,transparent 1px);background-size:16px 12px;background-position:center}.no-signals{margin:0;padding:18px 14px;font-size:13px;color:#c6cebf}
+  .playback{display:grid;grid-template-columns:minmax(140px,.9fr) minmax(250px,2fr) auto;align-items:center;gap:clamp(15px,3vw,52px);padding:20px 0 23px;border-bottom:1px solid var(--edge)}.scenario h2{font-size:15px;margin:0 0 2px}.scenario p{margin:0;font-size:12px;color:var(--muted)}.timeline{display:grid;grid-template-columns:2fr 3fr 2.4fr 1.6fr;gap:4px;margin:0;padding:0;list-style:none}.step{display:grid;gap:4px;min-width:0;color:#697469;font-size:11px}.step[aria-current=step]{color:var(--ink);font-weight:700}.track{height:3px;border-radius:2px;background:#d0d6ca;overflow:hidden}.track i{display:block;height:100%;width:100%;transform:scaleX(0);transform-origin:left;background:#557c67}.controls{display:flex;align-items:center;gap:8px}.play{min-width:85px;padding:7px 12px;border:0;border-radius:5px;background:#283d33;color:#f3f5e9;font-size:13px;font-weight:650}.play:hover{background:#395648}.reset{width:33px;height:33px;background:none;border:1px solid #a4b09f;border-radius:5px;color:#334d3e;font-size:20px;line-height:1}.reset:hover{background:#e6eade}
+  @media(max-width:680px){.sheet{width:calc(100% - 30px)}.mast{padding:15px 0}.intro{display:block;padding:20px 0 16px}.intro p{margin-top:8px;font-size:13px}.screen{height:clamp(390px,58vh,560px)}.desk-hint{left:13px;bottom:11px;max-width:80%}.playback{grid-template-columns:1fr auto;gap:12px;padding:15px 0 18px}.timeline{grid-column:1/-1;grid-row:2}.controls{grid-column:2;grid-row:1}.float{right:10px;top:12px}.taskbar{padding:0 10px}}
+  @media(max-width:360px){.desk-hint{font-size:11px}.float{width:calc(100% - 18px)}.toggle{padding-inline:6px}}
+  @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+  <div class="sheet">
+    <header class="mast"><span class="brand" lang="en">eFishient</span><span class="rule" aria-hidden="true"></span><span>动态设计草图</span></header>
+    <main>
+      <div class="intro"><h1>波形侧栏</h1><p>在桌面一角，用波形区分每个会话的等待、执行、待确认与完成。</p></div>
+      <section class="screen" aria-label="Windows 桌面模拟区域">
+        <canvas id="terrain" class="terrain" aria-hidden="true"></canvas>
+        <div class="desk" id="desk">
+          <div class="desk-hint" id="drag-help">拖动标题栏移动悬浮窗。键盘可用方向键移动，Home 归位。</div>
+          <section class="float" id="float" aria-label="会话信号悬浮窗">
+            <header class="float-header"><button type="button" class="grip" id="grip" aria-describedby="drag-help" title="拖动或使用方向键移动，Home 归位"><span class="grip-icon" aria-hidden="true"></span>会话信号</button><button type="button" class="toggle" id="choose" aria-expanded="false" aria-controls="chooser">选择会话</button></header>
+            <fieldset class="chooser" id="chooser" hidden><legend class="sr">选择显示的样例会话</legend></fieldset>
+            <ul class="signals" id="signals" aria-label="已选会话的状态"></ul>
+            <p class="no-signals" id="no-signals" hidden>请选择需要显示的会话。</p>
+          </section>
+        </div>
+        <div class="taskbar" aria-hidden="true"><span>Windows 桌面预览</span><div class="task-center"><b class="win-mark"><i></i><i></i><i></i><i></i></b><b class="search-mark"></b><b class="shell-mark">›_</b></div><time>09:41</time></div>
+      </section>
+      <section class="playback" aria-label="九秒情景演示">
+        <div class="scenario"><h2>搜索索引重建</h2><p id="scenario-note">样例会话 · 9 秒演示</p></div>
+        <ol class="timeline" id="timeline" aria-label="演示阶段"></ol>
+        <div class="controls"><button class="play" id="play" type="button">播放演示</button><button class="reset" id="reset" type="button" aria-label="从头重播" title="从头重播">↻</button></div>
+      </section>
+    </main>
+  </div>
+<script>
+(() => {
+  "use strict";
+  const get = id => document.getElementById(id);
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  const phases = [
+    {state:"waiting", label:"等待", start:0, end:2},
+    {state:"working", label:"执行中", start:2, end:5},
+    {state:"attention", label:"待确认", start:5, end:7.4},
+    {state:"finished", label:"已完成", start:7.4, end:9}
+  ];
+  const samples = [
+    {title:"搜索索引重建", state:"waiting", visible:true},
+    {title:"页面截图校验", state:"working", visible:true},
+    {title:"更新导出规则", state:"attention", visible:false},
+    {title:"整理设计记录", state:"finished", visible:false}
+  ];
+  const labels = Object.fromEntries(phases.map(p => [p.state,p.label]));
+  const steps = phases.map(phase => {
+    const li = document.createElement("li");
+    li.className = "step";
+    li.innerHTML = '<span class="track" aria-hidden="true"><i></i></span><span></span>';
+    li.lastChild.textContent = phase.label;
+    get("timeline").append(li);
+    return li;
+  });
+  const rows = samples.map((sample,index) => {
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.checked = sample.visible;
+    const label = document.createElement("label");
+    label.append(input,document.createTextNode(sample.title));
+    get("chooser").append(label);
+    const row = document.createElement("li");
+    row.className = "signal";
+    row.innerHTML = '<div class="signal-head"><span class="name"></span><span class="status" aria-live="polite"></span></div><canvas class="scope" aria-hidden="true"></canvas>';
+    row.querySelector(".name").textContent = sample.title;
+    row.hidden = !sample.visible;
+    row.dataset.state = sample.state;
+    row.querySelector(".status").textContent = labels[sample.state];
+    get("signals").append(row);
+    input.addEventListener("change",() => {
+      sample.visible = input.checked;
+      row.hidden = !sample.visible;
+      get("no-signals").hidden = samples.some(s => s.visible);
+      get("scenario-note").textContent = samples[0].visible ? "样例会话 · 9 秒演示" : "演示会话已隐藏，可在悬浮窗中勾选。";
+      paintAll();wake();
+    });
+    return {row, canvas:row.querySelector("canvas"), index};
+  });
+  const pane = get("float"), desk = get("desk"), grip = get("grip");
+  let position = null, drag = null;
+  function move(x,y) {
+    const right = Math.max(0,desk.clientWidth-pane.offsetWidth);
+    const bottom = Math.max(0,desk.clientHeight-pane.offsetHeight);
+    const p = {x:Math.max(0,Math.min(x,right)), y:Math.max(0,Math.min(y,bottom))};
+    pane.style.right = "auto"; pane.style.left = p.x+"px"; pane.style.top = p.y+"px";
+    return p;
+  }
+  function place() {
+    if (position) { position = move(position.x,position.y); return; }
+    const edge = desk.clientWidth<600 ? 10 : 22;
+    move(desk.clientWidth-pane.offsetWidth-edge,edge);
+  }
+  grip.addEventListener("pointerdown",event => {
+    if (event.button!==0) return;
+    const rect = pane.getBoundingClientRect();
+    drag = {id:event.pointerId, x:event.clientX-rect.left, y:event.clientY-rect.top};
+    grip.setPointerCapture(event.pointerId);
+  });
+  grip.addEventListener("pointermove",event => {
+    if (!drag || event.pointerId!==drag.id) return;
+    const rect = desk.getBoundingClientRect();
+    position = move(event.clientX-rect.left-drag.x,event.clientY-rect.top-drag.y);
+  });
+  grip.addEventListener("lostpointercapture",() => {drag=null});
+  grip.addEventListener("keydown",event => {
+    if (event.key==="Home") {event.preventDefault();position=null;place();return;}
+    const direction = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[event.key];
+    if (!direction) return;
+    event.preventDefault();
+    const delta=event.shiftKey ? 32 : 8;
+    position=move(pane.offsetLeft+direction[0]*delta,pane.offsetTop+direction[1]*delta);
+  });
+  function setChooser(open) {get("chooser").hidden=!open;get("choose").setAttribute("aria-expanded",String(open));place();}
+  get("choose").addEventListener("click",() => setChooser(get("chooser").hidden));
+  document.addEventListener("keydown",event => {
+    if (event.key==="Escape" && !get("chooser").hidden) {setChooser(false);get("choose").focus();}
+  });
+  document.addEventListener("pointerdown",event => {
+    if (!pane.contains(event.target) && !get("chooser").hidden) setChooser(false);
+  });
+  function fitCanvas(canvas) {
+    const w=canvas.clientWidth,h=canvas.clientHeight;
+    if (!w || !h) return null;
+    const ratio=Math.min(2,window.devicePixelRatio||1);
+    if (canvas.width!==Math.round(w*ratio) || canvas.height!==Math.round(h*ratio)) {
+      canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);
+    }
+    const ctx=canvas.getContext("2d");
+    ctx.setTransform(ratio,0,0,ratio,0,0);
+    return {ctx,w,h};
+  }
+  function paintTerrain() {
+    const fitted=fitCanvas(get("terrain"));
+    if (!fitted) return;
+    const {ctx,w,h}=fitted;
+    ctx.clearRect(0,0,w,h);
+    ctx.save();ctx.scale(w,h);
+    for(let band=0;band<3;band++) {
+      const y=0.26+band*0.17;
+      ctx.beginPath();ctx.moveTo(-0.04,y+0.17);
+      ctx.bezierCurveTo(0.19,y+0.27,0.26,y+0.51,0.51,y+0.32);
+      ctx.bezierCurveTo(0.74,y+0.15,0.88,y-0.08,1.08,y+0.02);
+      ctx.lineTo(1.08,1.05);ctx.lineTo(-0.04,1.05);ctx.closePath();
+      ctx.fillStyle=["#91a89555","#728f7760","#57776060"][band];ctx.fill();
+    }
+    ctx.restore();ctx.lineWidth=0.7;
+    for(let i=0;i<17;i++) {
+      const y=h*(0.67+i*0.014);
+      ctx.beginPath();ctx.moveTo(-w*0.01,y);
+      ctx.bezierCurveTo(w*.24,y+h*.29,w*.31,y+h*.25,w*.52,y+h*.02);
+      ctx.bezierCurveTo(w*.72,y-h*.21,w*.91,y-h*.42,w*1.03,y-h*.32);
+      ctx.strokeStyle="rgba(231,239,214,"+(0.10+i*.002)+")";ctx.stroke();
+    }
+  }
+  function paintSignal(view,t) {
+    const fitted=fitCanvas(view.canvas);
+    if (!fitted) return;
+    const {ctx,w,h}=fitted, mid=Math.round(h/2)+.5;
+    const state=samples[view.index].state;
+    ctx.clearRect(0,0,w,h);ctx.lineWidth=1.5;ctx.lineJoin="round";ctx.lineCap="round";
+    const line=(color,points) => {
+      ctx.strokeStyle=color;ctx.beginPath();ctx.moveTo(...points[0]);
+      for(let i=1;i<points.length;i++) ctx.lineTo(...points[i]);ctx.stroke();
+    };
+    const xmid=w/2;
+    if (state==="waiting") {
+      const alpha=.62+.17*Math.cos(t*1.7);
+      line("rgba(208,224,210,"+alpha+")",[[5,mid],[w-5,mid]]);
+    } else if (state==="working") {
+      const points=[];
+      for(let x=4;x<=w-4;x+=1.5) {
+        const p=((x/w+t*.12+view.index*.11)%1)-.5;
+        const pulse=Math.exp(-p*p*132)*Math.sin(p*62)+.25*Math.exp(-((p+.22)**2)*350)*Math.sin(p*80);
+        points.push([x,mid-pulse*(h*.34)]);
+      }
+      line("#8ee6be",points);
+    } else if (state==="attention") {
+      line("#756245",[[5,mid],[xmid-13,mid]]);line("#756245",[[xmid+13,mid],[w-5,mid]]);
+      for(let i=0;i<2;i++) {
+        const a=motion.matches ? .93 : .45+.55*(.5+.5*Math.cos(t*3.1-i*1.4));
+        ctx.fillStyle="rgba(246,193,115,"+a+")";
+        ctx.fillRect(xmid-5+i*7,mid-8,3,16);
+      }
+    } else {
+      line("#536459",[[5,mid],[xmid-13,mid]]);line("#536459",[[xmid+13,mid],[w-5,mid]]);
+      ctx.lineWidth=2;line("#ccd9c7",[[xmid-6,mid],[xmid-2,mid+4],[xmid+7,mid-6]]);
+    }
+  }
+  let elapsed=0, started=performance.now(), playing=!motion.matches, active=-1, frame=0, lastPaint=0;
+  function showStage() {
+    const next=phases.findIndex(p => elapsed<p.end);
+    const idx=next<0 ? phases.length-1 : next;
+    if (idx!==active) {
+      active=idx;
+      samples[0].state=phases[idx].state;
+      rows[0].row.dataset.state=phases[idx].state;
+      rows[0].row.querySelector(".status").textContent=phases[idx].label;
+      steps.forEach((step,i) => i===idx ? step.setAttribute("aria-current","step") : step.removeAttribute("aria-current"));
+    }
+    phases.forEach((p,i) => {
+      const value=motion.matches ? Number(elapsed>=p.end) : Math.max(0,Math.min(1,(elapsed-p.start)/(p.end-p.start)));
+      steps[i].querySelector("i").style.transform="scaleX("+value+")";
+    });
+    const action=playing ? "暂停演示" : elapsed>=9 ? "重播演示" : elapsed>0 ? "继续演示" : "播放演示";
+    if (get("play").textContent!==action) get("play").textContent=action;
+  }
+  function paintAll(now=performance.now()) {
+    const t=motion.matches ? 0 : now/1000;
+    rows.forEach(view => {if(samples[view.index].visible) paintSignal(view,t);});
+  }
+  function tick(now) {
+    frame=0;
+    if (playing) {
+      elapsed=Math.min(9,(now-started)/1000);
+      if(elapsed>=9) playing=false;
+      showStage();
+    }
+    if (now-lastPaint>38 || motion.matches) {paintAll(now);lastPaint=now;}
+    if (playing || (!motion.matches && samples.some(s => s.visible && s.state!=="finished"))) frame=requestAnimationFrame(tick);
+  }
+  function wake() {if (!frame) frame=requestAnimationFrame(tick);}
+  function play(reset=false) {
+    if(reset || elapsed>=9) elapsed=0;
+    started=performance.now()-elapsed*1000;playing=true;showStage();paintAll();wake();
+  }
+  function pause() {
+    if(playing) elapsed=Math.min(9,(performance.now()-started)/1000);
+    playing=false;showStage();paintAll();
+  }
+  get("play").addEventListener("click",() => playing ? pause() : play());
+  get("reset").addEventListener("click",() => play(true));
+  motion.addEventListener("change",() => {if(motion.matches) pause();paintAll();wake();});
+  document.addEventListener("visibilitychange",() => {if(document.hidden && playing) pause();else if(!document.hidden) wake();});
+  new ResizeObserver(() => {place();paintTerrain();paintAll();}).observe(desk);
+  new ResizeObserver(place).observe(pane);
+  place();paintTerrain();showStage();paintAll();wake();
+})();
+</script>
+</body>
+</html>

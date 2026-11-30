@@ -1,0 +1,18 @@
+{
+  "session": "efishient-demo-01",
+  "title": "整理构建结果 · eFishient 演示",
+  "duration_ms": 25000,
+  "events": [
+    { "at_ms": 0, "event": "begin" },
+    { "at_ms": 0, "event": "working" },
+    { "at_ms": 1400, "event": "tool_start", "call": "compile-01", "kind": "local" },
+    { "at_ms": 5000, "event": "switch_pack" },
+    { "at_ms": 8000, "event": "attention" },
+    { "at_ms": 11000, "event": "resume" },
+    { "at_ms": 13700, "event": "tool_end", "call": "compile-01" },
+    { "at_ms": 13800, "event": "wait" },
+    { "at_ms": 16500, "event": "tool_start", "call": "fetch-02", "kind": "network" },
+    { "at_ms": 16620, "event": "tool_end", "call": "fetch-02" },
+    { "at_ms": 20100, "event": "stop" }
+  ]
+}

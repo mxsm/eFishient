@@ -1,0 +1,78 @@
+# eFishient · 可换动画的 Rust 桌面角色
+
+解压整个便携包，双击 **eFishient.exe**，默认接入本机 Codex。每个勾选的会话各有一只角色，头顶显示实际任务标题，悬停可读全文。同名会话按完整 ID 区分。点击 Windows 通知区域里的 eFishient 图标可以勾选、隐藏或找回角色。没有活动会话时托盘仍保留；再次启动会打开选择菜单。Rust 版保存自己的选择，首次启动沿用旧桌面版已隐藏的会话。
+
+角色从本机 8765/8766 接收状态。十项 Codex Hook 共用原生发送程序 `eFishient-Hook.exe`。父会话和子代理各有自己的角色。子代理的开始、工具调用、审批和停止按它的 `agent_id` 归属。发送程序从标准输入读取一次事件，把事件类型和会话、回合、工具、调用标识发给本机接收器，然后退出。审批由 Codex 处理。桌面动画和 Hook 均采用 Rust；接收器与会话观察器使用随包 Python。已启用的锁屏卡片继续读取勾选会话的计数，窗口标题只在桌面显示。
+
+首次安装或从旧版 Hook 升级时，在解压后的便携目录运行以下命令预览用户级配置。确认输出中的路径正确后，在同一命令末尾加 `--apply` 写入，并在 Codex 的「设置 → Hooks」或 CLI 的 `/hooks` 审阅十项事件的命令。旧版安装在其他目录时，加上 `--legacy-root <旧安装目录>` 来替换对应的处理器。
+
+```powershell
+.\receiver\runtime\python.exe -B .\.agents\skills\efishient-desktop\scripts\codex_hooks.py --scope user --rust-hook .\eFishient-Hook.exe
+```
+
+人工确认会立即抢占工具动作，恢复工作以实际后续事件为准。结束的会话坐下。静默满 60 秒时，走走灯从坐姿播放一次「灯芯开花」，随后收起。同一会话再次活动时，角色会立即回来，退场中也能恢复。已核实的永久删除会从角色当时的姿势播放退场。
+
+## 看动作
+
+**右键角色 → 预览动作**，选一组再点动作名，即可在原地重播指定片段。实时模式选「跟随 Codex 会话」恢复，离线模式选「跟随自动展演」。完整包共有 33 个片段。
+
+| 分组 | 收录的动作 |
+| --- | --- |
+| 步态与折返 | 自然步、背手巡街、摆臂赶路、抬靴探步，各带一段配套收步转身 |
+| 思考 | 每次进入思考时，从九种动作中随机选一种，按片段自身时长循环到本次思考结束。下次独立抽取，可能再次选中同一动作。菜单还可预览托腮呼吸和旧版托腮沉思。 |
+| 工具 | 角色停在原地打铁或收发信号，保持停下时的朝向，直到工具动作收尾。恢复行走时从当前位置继续。 |
+| 状态与退场 | 举手提醒、收工坐下、熄灯休息；按离开前的动作选择七种灯芯开花 |
+
+使用 `--demo` 可另开约 111 秒一轮的离线展演。前 19 秒依次看到走路、打铁、审批、恢复和短联网，随后是长思考，最后收工、熄灯，再从工作姿势开花退场。自然步当前可见高度约 153 像素。头顶名牌按标题长度收放，长标题在一行末尾显示省略号。字体优先使用本机的 Noto Sans SC，缺少时使用微软雅黑 UI。
+
+**双击角色换包，按住左键拖动，右键打开菜单。** 实时模式可为选中的角色指定外观。离线模式还可以重播、模拟等待确认或恢复。
+
+## 换成自己画的动作
+
+1. 要改走走灯，复制整个 `packs/walklight` 文件夹。它的 `pack.json` 用 `pages` 列出每张图集文件名、格子宽高和列数。较小的单图包可参考同目录的 `packs/brasswing.json` 与 `brasswing.png`。
+2. 微调外观时保留格子布局，直接改对应 PNG。要改时序，编辑片段的 `frames`（从 0 开始逐行编号）、`fps` 和 `loop`。例如调低完整包的 `clips.local_tool.fps` 会放慢挥锤。`label` 和 `group` 决定预览菜单的名称和分组。`playback` 配置步态、转身、思考、工具收势和退场。
+3. 给新角色一个独立的 `id` 和 `name`。右键角色 → **载入动画包…**，选新 JSON 后立即切换。重新导入相同 ID 会更新这一套；导入失败会保留当前动画。程序只读取本地素材。
+4. 要在下次启动时也能选择新包，把完整包文件夹放进便携版的 `packs`，在 `packs/catalog.txt` 末尾加一行清单的相对路径，例如 `my-character/pack.json`。第一行指定启动外观。
+
+v2 包可以把 `playback.thinking` 写成片段 ID 列表，例如 `["blink", "think_thread", "think_fold"]`。每个 ID 须对应本包 `clips` 中的不同片段。已有包使用阶段对象数组时，仍按其中的 `start`、`cues` 和可选 `period` 编排思考动作。省略此配置或使用空列表时，播放器使用本包的 `slots.waiting`。
+
+v1 支持五个必需槽 `working`、`waiting`、`attention`、`stopped`、`offline`，以及三个可选槽 `tool.local`、`tool.network`、`lifecycle.deleted`。思考时使用 `slots.waiting`。缺少工具片段时使用当前包的工作动作。
+
+停止超时在 Trace 中记为 `lifecycle.retired`，永久删除记为 `lifecycle.deleted`。v2 包可用 `playback.departures.stopped` 指定坐姿退场，完整走走灯包使用 `delete_stopped`。缺少对应姿势时，两个版本都可通过 `slots["lifecycle.deleted"]` 提供通用退场片段。退场播放一次，包中缺少可用片段时直接隐藏。Windows 启用减少动态效果时，有退场片段的角色会从当前姿势快速淡出。
+
+## 自定义事件录像
+
+便携版里的 `showcase.json` 是默认完整展演的可编辑副本。`demo.json` 保留上一版 25 秒的换装验收录像。复制后修改 `session`、`title` 和按毫秒排序的 `events`，通过参数选择。两条录像都使用模拟事件。
+
+```powershell
+.\eFishient.exe --scenario .\demo.json
+.\eFishient.exe --pack .\packs\walklight\pack.json --pack .\packs\brasswing.json
+.\eFishient.exe --scenario .\demo.json --trace .\replay.jsonl --exit-after-ms 22000
+```
+
+Trace 含会话 ID、状态槽、所选包、动作进度、朝向、坐标、窗口句柄和实际绘制后端。文件会写到指定路径，已有文件会被覆盖。默认启动不记录。
+
+## 从源码构建和验证
+
+以下命令在源码项目根目录执行。开发机需要 Rust MSVC 工具链、Windows SDK 和 x64 C++ 链接工具。原生桌面使用 D3D11、Direct2D 和 DirectComposition 绘制，无法创建或使用 GPU 合成时可切换到 CPU 分层窗口。
+
+Rust 桌面端与原生 Hook 的源码都在 `rust/src/`。源码中的 `assets/packs/catalog.txt` 列出内置角色包，打包时会将它们复制到便携版的 `packs/`。接收器来自 `python/`，网页使用的动画图集位于 `assets/classic/`。构建机需有已解压的经典版运行时，脚本会从 `dist/eFishient-Classic-Windows-x64/runtime/` 复制嵌入式解释器。默认产物位于 `dist/eFishient-Windows-x64/` 和同名 ZIP。需要另选输出位置时，给打包命令传 `-DistDir <目录>`。
+
+```powershell
+cargo test --locked --manifest-path rust/Cargo.toml
+cargo test --locked --manifest-path rust/Cargo.toml --test native_hit -- --ignored --nocapture
+cargo test --locked --manifest-path rust/Cargo.toml --test native_library -- --ignored --nocapture
+cargo test --locked --manifest-path rust/Cargo.toml --test native_replay -- --ignored --nocapture
+cargo run --locked --manifest-path rust/Cargo.toml
+.\rust\package.ps1
+```
+
+点透测试在独立 Windows 桌面创建下层见证窗口。动画库测试逐项播放 33 个片段，回放测试用 `assets/samples/walklight.json` 和 `assets/packs/brasswing.json` 检查换肤和审批。测试结束后均会关闭各自的角色。完整包的文件已包含在 `assets/packs/walklight/` 中。美术开发者需要从经典版图集重新导出时，在项目根目录运行 `node rust/tools/walklight-art/build.cjs`。
+
+桌面默认在主显示器工作区内漫游。要复测 Rust 锁屏接口投影，在安装了 x64 Windows App Runtime 1.8 的开发机上执行下列命令。它会从真实 WinMD 生成 Rust 投影，在本进程内调用提供程序接口，无需安装或重新固定小组件。
+
+```powershell
+$framework = Get-AppxPackage Microsoft.WindowsAppRuntime.1.8 | Where-Object Architecture -eq X64 | Sort-Object Version -Descending | Select-Object -First 1
+$env:EFISHIENT_WIDGET_WINMD = Join-Path $framework.InstallLocation 'Microsoft.Windows.Widgets.winmd'
+cargo run --locked --manifest-path rust/Cargo.toml -p efishient-widget-probe
+```

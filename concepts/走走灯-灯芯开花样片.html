@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>走走灯 · 灯芯开花</title>
+<style>
+:root{color-scheme:light;--paper:#f6f3e9;--ink:#252c36;--muted:#52615d;--line:#c9cec3;--green:#275c4a;--amber:#edb643;font:15px/1.55 "Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--paper)}main{width:min(960px,calc(100% - 40px));margin:clamp(26px,5vw,66px) auto 36px}header{margin-bottom:22px}header p{margin:7px 0 0;color:var(--muted)}h1{font-family:"Microsoft YaHei UI",sans-serif;letter-spacing:.018em;font-size:clamp(32px,5vw,52px);line-height:1.14;margin:0}
+.player{background:#fffdf5;border:1px solid var(--line);border-radius:16px;overflow:hidden}.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(225px,31%)}.stage{position:relative;isolation:isolate;display:grid;place-items:center;min-height:316px;background-color:#e5eae1;background-image:radial-gradient(#84978444 .85px,transparent 1px);background-size:18px 18px}.stage canvas{display:block;width:240px;height:220px;max-width:100%}.legend{position:absolute;top:14px;left:18px;color:#465b50;font-size:12px}.at-end{position:absolute;bottom:12px;margin:0;color:var(--muted);font-size:13px}.keyposes{padding:19px 18px 17px;background:#f7f6ee;border-left:1px solid var(--line)}.keyposes h2{font-size:14px;margin:0 0 12px}.phases{display:grid;gap:4px}.phase{display:flex;justify-content:space-between;align-items:center;text-align:left;border:0;background:transparent;border-left:3px solid transparent;padding:8px 9px;font-size:14px}.phase small,.clock{font-family:Consolas,"Courier New",monospace;font-variant-numeric:tabular-nums;font-size:12px;color:var(--muted)}.phase[aria-current=true]{background:#e6ede3;border-color:#40705d;color:#234e3e}.controls{padding:18px clamp(15px,3vw,30px) 21px;border-top:1px solid var(--line)}.seekrow,.bar,.transport,.speed{display:flex;align-items:center}.seekrow{gap:16px;margin-bottom:16px}.clock{font-size:13px;white-space:nowrap;min-width:7em;text-align:right}input[type=range]{accent-color:var(--green);width:100%;height:20px;margin:0;cursor:pointer}button,input{font:inherit}button{color:inherit;cursor:pointer}button:focus-visible,input:focus-visible{outline:3px solid #387f9d;outline-offset:3px}.bar{justify-content:space-between;gap:12px;flex-wrap:wrap}.transport{gap:12px}.play{background:var(--green);border:1px solid var(--green);color:white;padding:8px 17px;border-radius:7px;font-size:14px;font-weight:650;min-width:90px}.speed{border:1px solid #bfc9be;border-radius:6px;overflow:hidden}.speed button{padding:7px 11px;border:0;font-size:13px;background:transparent;min-height:36px}.speed button+button{border-left:1px solid var(--line)}.speed button[aria-pressed=true]{background:#eceee2;font-weight:700;color:#284d40}.mode{font-size:13px;display:flex;align-items:center;gap:6px}.mode input{accent-color:var(--green);width:16px;height:16px}.phase:hover,.speed button:hover{background:#e9ebde}button:disabled{opacity:.45;cursor:default}[hidden]{display:none!important}.sr{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
+@media(max-width:660px){main{width:calc(100% - 24px);margin-top:26px}.layout{grid-template-columns:1fr}.stage{min-height:258px}.keyposes{border-left:0;border-top:1px solid var(--line);padding:10px 13px}.keyposes h2{margin:0 0 5px}.phases{grid-template-columns:repeat(auto-fit,minmax(65px,1fr));gap:0}.phase{display:grid;gap:1px;border-left:0;border-bottom:2px solid transparent;justify-content:center;text-align:center;padding:5px 3px}.phase small{font-size:10px}.controls{padding:14px}.bar{gap:10px}.seekrow{margin-bottom:10px}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>灯芯开花</h1><p>走走灯 · 删除会话退场样片。可拖动时间轴查看动作。</p></header>
+<section class="player" aria-label="退场动效播放器">
+<div class="layout">
+<div class="stage"><span class="legend">桌面尺寸 · 100 px</span><canvas id="scene" width="240" height="220" role="img" aria-label="走走灯在原地收步、蓄力，化成烟团和纸星后消散"></canvas><p id="message" class="at-end" hidden></p></div>
+<section class="keyposes" aria-labelledby="phase-title"><h2 id="phase-title">动作分解</h2><div class="phases" id="phases"></div></section>
+</div>
+<div class="controls"><div class="seekrow"><label for="seek" class="sr">拖看退场进度</label><input id="seek" type="range" min="0" max="900" step="1" value="0"><output class="clock" id="clock" for="seek">0 / 900 ms</output></div>
+<div class="bar"><div class="transport"><button id="play" type="button" class="play" disabled>播放退场</button><div class="speed" role="group" aria-label="播放速度"><button type="button" data-speed="1" aria-pressed="true">原速</button><button type="button" data-speed="0.25" aria-pressed="false">¼ 慢放</button></div></div><label class="mode"><input type="checkbox" id="reduce">减少动态</label></div>
+</div></section>
+<noscript><p>请开启 JavaScript 播放此样片。</p></noscript>
+</main>
+<script>
+(() => {
+  "use strict";
+  const byId=id=>document.getElementById(id);
+  const canvas=byId("scene"), ctx=canvas.getContext("2d"), seek=byId("seek"), clock=byId("clock");
+  const play=byId("play"), reduce=byId("reduce"), phases=byId("phases"), message=byId("message");
+  const media=matchMedia("(prefers-reduced-motion: reduce)");
+  const normal=[
+    ["收步",0,100,55],["蓄力",100,210,195],["开花",210,320,278],
+    ["抛散",320,590,433],["消隐",590,900,705]
+  ];
+  const minimal=[["原位淡出",0,160,80]];
+  const ink="#45424a", W=240, H=220, footY=164;
+  const range=(v,a,b)=>Math.max(0,Math.min(1,(v-a)/(b-a)));
+  const smooth=p=>p*p*(3-2*p), out=p=>1-(1-p)**3;
+  const interval=(v,a,b)=>smooth(range(v,a,b));
+  const tile=new Image();
+  // Exact seven approach frames from walklight-walk.png, registered by the
+  // working clip's foot anchors, at double display density.
+  const texture="../assets/design/bloom-approach.png";
+  let t=0, speed=1, raf=0, last=0, running=false, ready=false;
+  reduce.checked=media.matches;
+  const length=()=>reduce.checked?160:900;
+
+  function ellipse(x,y,a,b,fill,rotation=0){
+    ctx.beginPath();ctx.ellipse(x,y,a,b,rotation,0,Math.PI*2);ctx.fillStyle=fill;ctx.fill();
+  }
+  function body(frame,x,stretch,width,lean,alpha){
+    if(alpha<=0) return;
+    ctx.save();ctx.globalAlpha=alpha;ctx.translate(x,footY);ctx.rotate(lean);
+    ctx.scale(width,stretch);ctx.drawImage(tile,frame*180,0,180,218,-45,-103,90,109);ctx.restore();
+  }
+  function title(a){
+    if(a<=0)return;
+    ctx.save();ctx.globalAlpha=a;ctx.font='600 12px "Microsoft YaHei UI",sans-serif';
+    ctx.textAlign="center";ctx.lineJoin="round";ctx.lineWidth=2.6;ctx.strokeStyle="#f9fbf5";ctx.fillStyle="#333f3b";
+    ctx.strokeText("整理笔记",120,49);ctx.fillText("整理笔记",120,49);ctx.restore();
+  }
+  function flash(x,y,r,alpha){
+    if(alpha<=0||r<=0)return;
+    ctx.save();ctx.globalAlpha=alpha;
+    const glow=ctx.createRadialGradient(x,y,0,x,y,r);
+    glow.addColorStop(0,"#fffbd4");glow.addColorStop(.29,"#ffe18def");glow.addColorStop(1,"#f1b64700");
+    ellipse(x,y,r,r,glow);ctx.restore();
+  }
+  const lobes=[
+    {x:-21,y:-17,size:18,wait:0,color:"#ead7ad",rot:-.46},
+    {x:21,y:-14,size:20,wait:16,color:"#fff1c8",rot:.36},
+    {x:-18,y:10,size:18,wait:24,color:"#f6e6c5",rot:-.35},
+    {x:15,y:12,size:18,wait:32,color:"#ffedbc",rot:.14}
+  ];
+  function cloud(l,x,y,time){
+    const birth=210+l.wait, p=out(range(time,birth,birth+145));
+    const fade=1-interval(time,442+l.wait,747+l.wait);
+    if(!p||fade<=0)return;
+    const drift=range(time,326,780), size=l.size*(.28+.72*p+.13*drift);
+    ctx.save();ctx.translate(x+l.x*(p+.62*drift),y+l.y*(p+.20*drift)-drift*(11+Math.abs(l.x)*.3));
+    ctx.rotate(l.rot+drift*.13);ctx.scale(size,size);
+    ctx.globalAlpha=fade;ctx.beginPath();ctx.moveTo(-.92,.21);
+    ctx.bezierCurveTo(-1.24,-.22,-.82,-.71,-.48,-.62);
+    ctx.bezierCurveTo(-.42,-1.08,.12,-1.03,.32,-.79);
+    ctx.bezierCurveTo(.81,-1.01,1.07,-.50,.92,-.23);
+    ctx.bezierCurveTo(1.28,.08,1.01,.62,.60,.66);
+    ctx.bezierCurveTo(.39,1.01,-.18,.93,-.33,.74);
+    ctx.bezierCurveTo(-.77,.87,-1.14,.58,-.92,.21);ctx.closePath();
+    ctx.fillStyle=l.color;ctx.fill();ctx.strokeStyle="#9d886b";ctx.lineWidth=1/size;ctx.stroke();
+    ctx.beginPath();ctx.moveTo(-.55,-.22);ctx.quadraticCurveTo(-.48,-.48,-.26,-.45);
+    ctx.strokeStyle="#fffae4";ctx.lineWidth=1.6/size;ctx.stroke();ctx.restore();
+  }
+  const stars=[
+    [-66,-38,48,0,4.5,"#f1bb4d"],[-30,-78,72,15,3.4,"#a8c7a1"],
+    [53,-65,67,28,4.0,"#e8a94c"],[74,-21,42,0,3.5,"#ebc463"],
+    [-47,17,30,44,3.1,"#95b990"],[37,14,35,57,2.8,"#e2a452"]
+  ];
+  function sparks(x,y,time){
+    for(const [vx,vy,fall,delay,r,color] of stars){
+      const p=range(time,259+delay,686+delay);if(p<=0||p>=1)continue;
+      const a=(1-interval(p,.5,1))*interval(p,0,.12),travel=1-(1-p)**1.6;
+      const rad=r*(.54+.46*(1-p)); ctx.save();ctx.globalAlpha=a;
+      ctx.translate(x+vx*travel,y+vy*travel+fall*p*p);
+      ctx.rotate((p*2.4+.4)*Math.sign(vx));ctx.beginPath();
+      for(let i=0;i<8;i++){const angle=i*Math.PI/4,rr=i%2?rad*.37:rad;
+        const px=rr*Math.cos(angle),py=rr*Math.sin(angle);if(!i)ctx.moveTo(px,py);else ctx.lineTo(px,py);}
+      ctx.closePath();ctx.fillStyle=color;ctx.fill();ctx.strokeStyle="#7d725d";ctx.lineWidth=.65;ctx.stroke();ctx.restore();
+    }
+  }
+  function handle(x,y,time){
+    const p=range(time,294,758);
+    if(p<=0||p>=1)return;
+    ctx.save();ctx.globalAlpha=interval(p,0,.12)*(1-interval(p,.60,1));
+    ctx.translate(x+33*p,y-49-49*Math.sin(Math.PI*p)+40*p*p);
+    ctx.rotate(-.45+3.7*p);ctx.scale(1,.45+.55*Math.abs(Math.cos(Math.PI*p)));
+    ctx.beginPath();ctx.ellipse(0,0,5.5,4.2,0,0,2*Math.PI);ctx.strokeStyle=ink;ctx.lineWidth=3.6;ctx.stroke();
+    ctx.strokeStyle="#f3ca70";ctx.lineWidth=1.8;ctx.stroke();ctx.restore();
+  }
+  function paint(){
+    const dpr=Math.min(3,devicePixelRatio||1),w=Math.round(W*dpr),h=Math.round(H*dpr);
+    if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+    ctx.setTransform(w/W,0,0,h/H,0,0);ctx.clearRect(0,0,W,H);
+    if(!ready || t>=length())return;
+    ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";
+    if(reduce.checked){
+      const a=1-interval(t,0,160);body(6,120,1,1,0,a);title(a);return;
+    }
+    const step=out(range(t,0,100)),x=116+4*step, cx=130,cy=127;
+    const crouch=interval(t,100,207)*(1-interval(t,210,283));
+    if(t<303){
+      const tuck=1-.62*interval(t,215,300);
+      ctx.save();ctx.translate(cx,cy);ctx.scale(tuck,tuck);ctx.translate(-cx,-cy);
+      body(Math.min(6,Math.floor(step*6+.5)),x,1-.063*crouch,1+.031*crouch,.025*crouch,1-interval(t,236,303));
+      ctx.restore();
+      if(t>224){const r=43*interval(t,224,301);ctx.save();ctx.globalCompositeOperation="destination-out";
+        const mask=ctx.createRadialGradient(cx,cy,r*.74,cx,cy,r+.01);
+        mask.addColorStop(0,"#000");mask.addColorStop(1,"#0000");ellipse(cx,cy,r+.01,r+.01,mask);ctx.restore();}
+    }
+    title(1-interval(t,38,180));
+    if(t>125&&t<344)flash(cx,cy,2+21*(1-out(range(t,210,342))),interval(t,125,208)*(1-interval(t,228,342)));
+    const ripple=range(t,211,431);
+    if(ripple>0 && ripple<1){ctx.save();ctx.globalAlpha=(1-ripple)*.80;ctx.beginPath();
+      ctx.ellipse(cx,cy,5+40*out(ripple),4+30*out(ripple),-.12,0,Math.PI*2);
+      ctx.strokeStyle="#b99452";ctx.lineWidth=1.8-.8*ripple;ctx.stroke();ctx.restore();}
+    for(const l of lobes)cloud(l,cx,cy,t);
+    sparks(cx,cy,t);handle(cx,cy,t);
+    if(t>535 && t<898){
+      const k=range(t,535,898),a=interval(k,0,.22)*(1-interval(k,.47,1));
+      ctx.save();ctx.globalAlpha=a;ellipse(cx-17+8*k,cy-24+41*k*k,2.4-.85*k,2.25-.85*k,"#cDA452");ctx.restore();
+    }
+  }
+  function update(){
+    seek.value=String(Math.round(t));clock.textContent=Math.round(t)+" / "+length()+" ms";
+    const rows=reduce.checked?minimal:normal;
+    for(const [i,b] of Array.from(phases.children).entries()){
+      const active=t>=rows[i][1]&&t<rows[i][2];
+      if(active)b.setAttribute("aria-current","true");else b.removeAttribute("aria-current");
+    }
+    seek.setAttribute("aria-valuetext",Math.round(t)+" 毫秒");
+    play.textContent=running?"暂停":t>=length()?"再看一次":t>0?"继续播放":"播放退场";
+    paint();
+  }
+  function pause(){
+    running=false;cancelAnimationFrame(raf);raf=0;last=0;update();
+  }
+  function tick(now){
+    if(!running)return;
+    t=Math.min(length(),t+(now-last)*speed);last=now;
+    if(t>=length()){pause();return;}
+    update();raf=requestAnimationFrame(tick);
+  }
+  function rebuild(){
+    seek.max=String(length());phases.replaceChildren();
+    for(const [name,begin,end,sample] of reduce.checked?minimal:normal){
+      const b=document.createElement("button"),label=document.createElement("span"),when=document.createElement("small");
+      b.type="button";b.className="phase";label.textContent=name;when.textContent=begin+"–"+end+" ms";
+      b.append(label,when);b.onclick=()=>{t=sample;pause();};phases.append(b);
+    }
+    update();
+  }
+  play.onclick=()=>{
+    if(running){pause();return;} if(t>=length())t=0;
+    last=performance.now();running=true;update();raf=requestAnimationFrame(tick);
+  };
+  seek.oninput=()=>{t=Number(seek.value);pause();};
+  document.querySelectorAll("[data-speed]").forEach(button=>button.onclick=()=>{
+    if(running){const now=performance.now();t=Math.min(length(),t+(now-last)*speed);last=now;}
+    speed=Number(button.dataset.speed);
+    document.querySelectorAll("[data-speed]").forEach(b=>b.setAttribute("aria-pressed",String(b===button)));update();
+  });
+  function resetMode(){t=0;running=false;cancelAnimationFrame(raf);raf=0;last=0;rebuild();}
+  reduce.onchange=resetMode;
+  media.addEventListener("change",()=>{reduce.checked=media.matches;resetMode();});
+  addEventListener("resize",paint);
+  document.addEventListener("visibilitychange",()=>{if(document.hidden&&running)pause();});
+  tile.onload=()=>{ready=true;play.disabled=false;update();};
+  tile.onerror=()=>{message.textContent="角色图载入失败，请重新打开样片。";message.hidden=false;};
+  rebuild();tile.src=texture;
+})();
+</script></body></html>

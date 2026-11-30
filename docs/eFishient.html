@@ -1,0 +1,659 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>eFishient · Agent 工作指示灯工程手册</title>
+<style>
+:root{--paper:#f6f4ec;--ink:#22251f;--muted:#5e6258;--rule:#cccbbf;--accent:#ae3c22;--mono:"Cascadia Code",Consolas,monospace;--sans:"Inter","Segoe UI","Microsoft YaHei UI","PingFang SC","Noto Sans CJK SC",sans-serif}
+*{box-sizing:border-box}html{scroll-padding-top:25px}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.75 var(--sans);-webkit-font-smoothing:antialiased}button,a{touch-action:manipulation}a{color:var(--accent);text-underline-offset:.19em}button{font:inherit;color:inherit;cursor:pointer}button:focus-visible,a:focus-visible{outline:3px solid #176489;outline-offset:4px}button:disabled{cursor:default}::selection{background:#ffd9a6;color:#25251c}[hidden]{display:none!important}.wrap{width:min(1232px,calc(100% - 96px));margin-inline:auto}.skip{position:fixed;top:6px;left:10px;transform:translateY(-180%);z-index:8;background:white;padding:8px 16px}.skip:focus{transform:none}
+.masthead{height:77px;border-bottom:1px solid var(--rule)}.masthead .wrap,.brand,.mastlink,.hero-links,.mode-group,.state-flow,.console-foot{display:flex;align-items:center}.masthead .wrap{height:100%;justify-content:space-between}.brand{gap:12px;color:var(--ink);text-decoration:none}.brand-name{font-family:var(--sans);font-weight:760;font-size:23px;letter-spacing:-1.1px;line-height:1}.brand-tag{padding-left:14px;margin-left:3px;border-left:1px solid #b7b8ab;font-size:13px;line-height:1;color:var(--muted);letter-spacing:.09em}.brand-symbol{width:17px;height:29px;border-radius:5px;display:grid;place-content:center;gap:2px;background:#30362d;transform:rotate(-7deg)}.brand-symbol i{display:block;width:5px;height:5px;background:#f4f0e2;border-radius:50%}.brand-symbol i:first-child{background:#ed7953}.mastlink{gap:8px;font-size:13px;text-decoration:none;color:#42483d}.mastlink:hover,.hero-links a:hover{color:var(--accent);text-decoration:underline}
+.hero{display:grid;grid-template-columns:minmax(0,.86fr) minmax(0,1.14fr);gap:clamp(25px,4.8vw,76px);align-items:center;padding-block:54px 60px}.hero-copy{min-width:0}.hero-kicker{display:flex;gap:10px;align-items:center;font-size:12px;font-weight:650;letter-spacing:.08em;color:#606357}.hero-kicker::before{content:"";height:2px;width:30px;background:#ca512e}.hero h1{font-size:clamp(52px,5.35vw,83px);font-weight:775;line-height:1.07;margin:21px 0 22px;letter-spacing:-.055em}.hero h1 span{display:block}.intro{margin:0;max-width:31em;color:#4e5349;font-size:16px;line-height:1.92}.hero-links{margin-top:31px;gap:22px;flex-wrap:wrap}.hero-links a{display:inline-flex;align-items:center;gap:7px;text-decoration:none;font-size:14px;font-weight:650}.hero-links .primary{background:var(--ink);color:#fffdf1;border-radius:5px;padding:9px 15px}.hero-links .primary:hover{background:#3d4437;color:white;text-decoration:none}.hero-links .secondary{color:var(--ink)}
+.console{--chassis:#e3e1d5;background:linear-gradient(145deg,#efede2,#e6e4d7);border:1px solid #c3c1b3;border-radius:15px;overflow:hidden;min-width:0;box-shadow:0 2px 0 #dad9cb}.console-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 19px;border-bottom:1px solid #cccabd}.console-head h2{font-size:13px;letter-spacing:.05em;font-weight:700;margin:0}.mode-group{gap:2px;border:1px solid #b9bcaa;background:#e0dfd0;border-radius:5px;padding:2px}.mode-group button{background:none;border:0;line-height:1.5;font-size:12px;border-radius:3px;padding:3px 10px;color:#454a40}.mode-group button[aria-pressed=true]{background:#fcfaf1;box-shadow:0 1px 2px #373e292e;font-weight:650;color:#24281e}.mode-group button:disabled{color:#737568}.console-body{display:grid;grid-template-columns:minmax(112px,.8fr) minmax(0,1.28fr);align-items:center;min-height:241px;gap:16px;padding:10px 23px;background-image:radial-gradient(#969b861f .85px,transparent .9px);background-size:9px 9px}.model{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:7px 0 5px;isolation:isolate}.model::before{content:"";position:absolute;z-index:-1;left:50%;bottom:1px;transform:translateX(-35%) rotate(-3deg);width:91px;height:11px;background:#585c4f48;filter:blur(4px);border-radius:50%}.housing{position:relative;border-radius:14px 14px 12px 12px;width:73px;display:grid;justify-items:center;gap:7px;padding:14px 6px 12px;background:linear-gradient(90deg,#2a2e2b,#535952 7%,#393e37 19%,#272c26 70%,#171d18 95%,#454b42);border:1px solid #272e25;box-shadow:inset 1px 2px 2px #85867a,3px 4px 5px #262b242a;z-index:1}.housing::before,.housing::after{content:"";position:absolute;top:4px;width:3px;height:3px;background:linear-gradient(135deg,#acada1,#393d36 50%,#7a7c72 55%);border-radius:50%}.housing::before{left:7px}.housing::after{right:7px}.lamp{position:relative;width:47px;height:47px;border-radius:50%;border:3px solid #1c211d;background:radial-gradient(circle at 35% 28%,var(--dim-light),var(--dim) 65%,#21271f);box-shadow:0 -1px 1px #1118,0 1px 1px #979b816d,inset 0 2px 4px #05080575}.lamp::before{content:"";position:absolute;inset:0;border-radius:inherit;background:radial-gradient(circle at 33% 27%,var(--lit-highlight),var(--lit) 53%,var(--edge) 100%);box-shadow:0 0 12px var(--halo),inset 0 -3px 5px #3c260a4a;opacity:0}.lamp::after{content:"";position:absolute;inset:2px;border-radius:inherit;background:repeating-linear-gradient(135deg,transparent 0 2px,#eeeece19 2.5px 3px,transparent 3.5px 4px),radial-gradient(ellipse at 35% 20%,#ffffef32,transparent 42%);box-shadow:inset 0 1px 2px #fff2}.red{--dim-light:#623d36;--dim:#4a2f29;--lit-highlight:#ffd5aa;--lit:#fc5844;--edge:#aa301c;--halo:#f65d3c83}.yellow{--dim-light:#675337;--dim:#493d2c;--lit-highlight:#fff1ae;--lit:#ffd258;--edge:#c68719;--halo:#ffc43d91}.green{--dim-light:#3e5849;--dim:#2d4436;--lit-highlight:#c9f6c8;--lit:#58d797;--edge:#30925d;--halo:#50c8868a}.console[data-state=stopped] .model .red::before,.console[data-state=attention] .model .red::before,.console[data-state=waiting] .model .yellow::before,.console[data-state=working] .model .green::before{opacity:1}.console[data-state=attention] .model .red::before{animation:attention 1s steps(1,end) infinite}@keyframes attention{0%,100%{opacity:1}50%{opacity:0}}.stem{width:13px;height:18px;background:linear-gradient(90deg,#434a41,#969c8f 35%,#73796e 62%,#42493f);border-inline:1px solid #545b4e}.base-top{width:58px;height:7px;border-radius:55% 55% 10% 10% / 90% 90% 10% 10%;background:linear-gradient(90deg,#50584e,#838a7e 42%,#596152)}.base{width:64px;height:6px;border-radius:3px;background:linear-gradient(90deg,#383f37,#636b5f 46%,#434b40);box-shadow:0 2px 2px #444a3d44}
+.reading{min-width:0;padding-block:7px}.signal-label{font-size:11px;color:#636754;letter-spacing:.1em;font-weight:680}.state-flow{gap:9px;margin:3px 0 7px}.state-title{font-weight:750;font-size:clamp(20px,2vw,29px);letter-spacing:-.05em;line-height:1.4;overflow-wrap:anywhere}.explanation{color:#555a4d;font-size:13px;line-height:1.7;overflow-wrap:anywhere;min-height:1.7em;margin:0}.console-foot{border-top:1px solid #cccabd;padding:12px 15px 13px;gap:5px;min-height:49px;flex-wrap:wrap}.demo-choice{font-size:12px;line-height:1.45;color:#41473c;border:1px solid transparent;background:transparent;border-radius:4px;padding:5px 7px}.demo-choice:hover,.mode-group button:not(:disabled):hover{background:#f5f3e6}.demo-choice[aria-pressed=true]{border-color:#a6ab98;background:#f6f5e9;color:#22291e;font-weight:650}.live-note{font-size:12px;color:#565b4b;margin:0;line-height:1.6}
+.manual{border-top:1px solid var(--rule)}.manual-layout{display:grid;grid-template-columns:182px minmax(0,1fr);gap:clamp(28px,5vw,84px);align-items:start;padding-block:42px 70px}.toc{position:sticky;top:25px;min-width:0}.toc-title{font-size:12px;font-weight:750;letter-spacing:.09em;margin:0 0 13px}.toc a{position:relative;display:block;border-left:2px solid #d5d5c7;text-decoration:none;padding:7px 0 7px 14px;font-size:14px;color:#62665d;line-height:1.6}.toc a:hover,.toc a[aria-current=location]{border-color:#b3452a;color:#9d402a}.toc a[aria-current=location]{font-weight:650}.article{min-width:0;max-width:910px}.article h2,.article h3,.article h4{color:var(--ink);line-height:1.48;overflow-wrap:anywhere}.article h2{font-size:clamp(25px,2.3vw,33px);font-weight:750;margin:50px 0 18px;padding-top:24px;border-top:1px solid var(--rule);letter-spacing:-.035em}.article h2:first-child{border-top:none;margin-top:0;padding-top:0}.article h3{font-size:20px;margin:28px 0 10px}.article h4{font-size:17px;margin:21px 0 5px}.article p,.article li{overflow-wrap:anywhere}.article p{margin:10px 0 15px}.article ul,.article ol{margin:10px 0 18px;padding-left:1.55em}.article li{margin:5px 0}.article li::marker{color:#626550}.article strong{font-weight:700}.article code{font-family:var(--mono),var(--sans);font-size:.88em;background:#eae8dd;border:1px solid #d9d8ca;padding:.05em .28em;border-radius:3px;overflow-wrap:anywhere}.article pre{overflow:auto;max-width:100%;background:#252c27;color:#f1f1d9;border-radius:7px;margin:15px 0 22px;padding:17px 20px;line-height:1.65;tab-size:4}.article pre code{border:0;background:none;color:inherit;font-size:13px;padding:0;overflow-wrap:normal}.article blockquote{margin:18px 0;padding:2px 17px;border-left:3px solid #ba6b45;background:#efebe0;color:#454b3f}.article blockquote p{margin:9px 0}.table-scroll{width:100%;overflow-x:auto;margin:14px 0 23px}.article table{border-collapse:collapse;width:100%;font-size:14px;text-align:left;line-height:1.7}.article th,.article td{vertical-align:top;padding:10px 12px;border-bottom:1px solid #d8d8ca;overflow-wrap:anywhere}.article th{font-weight:680;color:#41483f;background:#e8e8dc;border-top:1px solid #c8cab9}.article tr:nth-child(even) td{background:#eeeee331}.article th:first-child,.article td:first-child{font-weight:620}.article img{max-width:100%}.article hr{border:0;border-top:1px solid var(--rule);margin:27px 0}.footbar{border-top:1px solid var(--rule)}.footbar .wrap{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-block:17px;color:var(--muted);font-size:12px}.footbar a{color:inherit}.footbar b{color:#333c30}
+.session-panel{padding:16px clamp(12px,2vw,20px) 19px;background-image:radial-gradient(#969b8626 .85px,transparent .9px);background-size:9px 9px}
+.session-heading{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:10px}.session-heading h3{margin:0;font-size:15px;font-weight:700}.session-count{font-size:12px;color:#555a4d}.session-empty{min-height:135px;margin:0;padding:18px 0;color:#484e40;font-size:14px}
+.session-list{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));align-items:start;gap:9px;max-height:min(65vh,38rem);overflow-y:auto;overscroll-behavior:contain}.session-item{min-width:0;border:1px solid #c3c5b5;background:#f5f3e9;border-radius:8px;overflow:hidden}
+.session-summary{display:grid;grid-template-columns:minmax(0,1fr) 8px;align-items:center;gap:8px;padding:8px 10px 11px;cursor:pointer;list-style:none}.session-summary::-webkit-details-marker{display:none}.session-summary:hover{background:#fbfaf3}.session-summary:focus-visible{outline:2px solid #176489;outline-offset:-2px}
+.actor-visual{position:relative;min-width:0;display:grid;place-items:center;isolation:isolate}.actor-visual>canvas{position:absolute;inset:0;display:block;width:100%;height:100%;min-height:0;min-width:0;opacity:0}.actor-visual[data-ready=true]>canvas{opacity:1}.actor-visual[data-ready=true]>.actor-fallback{display:none}.session-actor{grid-column:1/-1;height:153px;border-radius:5px;background:radial-gradient(ellipse at 45% 45%,#fff5dd,#f3e8d0)}#demo-actor{height:210px}.session-item:only-child .session-summary{grid-template-columns:minmax(105px,.8fr) minmax(0,1fr) 8px}.session-item:only-child .session-actor{grid-column:auto}
+.session-picker{margin:0 0 10px;background:#fbfaf1;border:1px solid #c7c8b6;border-radius:6px;color:#30392f}.session-picker>summary{cursor:pointer;display:flex;align-items:center;gap:7px;padding:5px 10px;font-size:12px;font-weight:650;list-style:none}.session-picker>summary::-webkit-details-marker{display:none}.session-picker>summary::after{content:"";width:6px;height:6px;margin-left:auto;border-right:1px solid;border-bottom:1px solid;transform:rotate(45deg)}.session-picker[open]>summary::after{transform:rotate(225deg)}.session-picker>summary:focus-visible,.picker-row input:focus-visible{outline:2px solid #176489;outline-offset:-2px}.session-picker [data-picker-count]{font:11px/1.5 var(--mono),var(--sans);color:#5b6356}.picker-list{max-height:12rem;overflow-y:auto;padding:2px 8px 6px;border-top:1px solid #dedecd}.picker-row{display:flex;align-items:flex-start;gap:8px;padding:5px;cursor:pointer;font-size:13px;line-height:1.4}.picker-row:hover{background:#efefe3}.picker-row input{flex:none;accent-color:#315b43;margin:3px 0 0;width:15px;height:15px}.picker-body{display:grid;min-width:0;overflow-wrap:anywhere}.picker-context,.picker-empty{color:#545d52;font-size:11px}
+.session-pillar.housing{width:44px;gap:3px;padding:7px 4px;border-radius:8px;box-shadow:inset 1px 1px 1px #8a9082,1px 2px 2px #20292038}.session-pillar .lamp{width:24px;height:24px;border-width:2px}.session-pillar .lamp::before{box-shadow:0 0 5px var(--halo),inset 0 -2px 3px #3c260a4a}
+.session-item:is([data-state=stopped],[data-state=attention]) .red::before,.session-item[data-state=waiting] .yellow::before,.session-item[data-state=working] .green::before{opacity:1}.session-item[data-state=attention] .red::before{animation:attention 1s steps(1,end) infinite}
+.session-reading{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}.session-name{font-size:15px;font-weight:700;line-height:1.45}.session-state{font-size:13px;line-height:1.5}.session-identity{color:#54594b;font:11px/1.6 var(--mono),var(--sans)}
+.session-arrow{width:6px;height:6px;border-right:1px solid #5c6153;border-bottom:1px solid #5c6153;transform:rotate(-45deg)}details[open]>.session-summary .session-arrow{transform:rotate(45deg)}
+.session-extra{border-top:1px solid #d6d6c7;padding:8px 12px;color:#505547;font-size:12px;overflow-wrap:anywhere}.session-extra p{margin:0}.session-age{font-variant-numeric:tabular-nums}
+.console-tools{display:flex;align-items:center;gap:8px}.motion-control{border:0;background:transparent;color:#505749;font-size:12px;padding:4px}.motion-control:hover:not(:disabled){text-decoration:underline}.motion-control:disabled{color:#6e7466}
+.console[data-motion-paused=true] .actor-fallback .red::before{animation:none}
+@media(min-width:761px){.hero:has(#console:target){display:block;padding-block:24px 32px}.hero:has(#console:target)>.hero-copy{display:none}#console:target .session-list{grid-template-columns:repeat(auto-fit,minmax(min(100%,295px),1fr));max-height:72vh}#console:target .session-actor{height:clamp(180px,26vh,245px)}#console:target .session-item:only-child .session-summary{grid-template-columns:minmax(210px,.85fr) minmax(0,1.15fr) 14px}#console:target .console-body{grid-template-columns:minmax(180px,.9fr) minmax(0,1.1fr)}#console:target #demo-actor{height:clamp(250px,38vh,370px)}}
+@media(prefers-reduced-motion:reduce){.session-item[data-state=attention] .red::before{animation:none}}
+@media(min-width:1400px){.hero{padding-block:67px}.console-body{min-height:256px}}
+@media(max-width:980px){.wrap{width:calc(100% - 60px)}.hero{gap:26px;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)}.hero h1{font-size:clamp(46px,5.9vw,64px)}.console-body{padding-inline:10px;gap:6px}.manual-layout{grid-template-columns:145px minmax(0,1fr);gap:25px}.console-foot{gap:1px;padding-inline:9px}}
+@media(max-width:760px){.wrap{width:calc(100% - 36px)}.masthead{height:62px}.brand{gap:9px}.brand-tag{padding-left:11px;font-size:12px}.hero{grid-template-columns:1fr;gap:25px;padding-block:33px 35px}.hero h1{font-size:clamp(42px,8.5vw,60px);margin:14px 0}.hero h1 span{display:inline}.intro{font-size:15px;max-width:40em}.hero-links{margin-top:18px}.console-body{min-height:215px;grid-template-columns:minmax(96px,.75fr) minmax(0,1.4fr);padding:5px 16px}.console-foot{padding:10px 12px;gap:6px}.console-head{padding:10px 14px}.state-title{font-size:24px}.manual-layout{display:block;padding:24px 0 40px}.toc{position:static;border-bottom:1px solid var(--rule);padding-bottom:16px;margin-bottom:24px}.toc-title{margin-bottom:7px}.toc-items{display:flex;flex-wrap:wrap;gap:3px 14px}.toc a{padding:3px 0;border:0}.toc a[aria-current=location]{text-decoration:underline;text-underline-offset:4px}.article h2{margin-top:36px;font-size:26px;padding-top:19px}.article{font-size:15px}.table-scroll table{min-width:460px}.article th,.article td{padding:8px}}
+@media(max-width:385px){.brand-tag{display:none}.mastlink{font-size:12px}.hero h1{font-size:39px}.hero-links{gap:15px}.console-foot{gap:1px}.demo-choice{padding:5px}.console-body{padding-inline:7px}}
+@media(prefers-reduced-motion:reduce){.console[data-state=attention] .model .red::before{animation:none}}
+@media print{@page{margin:15mm}*{box-shadow:none!important}body{background:white;color:black;font-size:10.2pt}.wrap{width:100%;max-width:none}.masthead{height:9mm}.brand-name{font-size:13pt}.brand-tag{font-size:9pt}.brand-symbol,.mastlink,.skip,.console,.hero-links,.toc,.footbar,.hero-kicker{display:none!important}.hero{display:block;padding:6mm 0}.hero h1{font-size:24pt;margin:0 0 2mm}.hero h1 span{display:inline}.intro{font-size:10pt;max-width:none}.manual-layout{display:block;padding:4mm 0}.article{max-width:none;font-size:10pt}.article h2{font-size:16pt;margin:7mm 0 2mm;padding-top:3mm}.article h3{font-size:12pt}.article h2,.article h3,.article h4{break-after:avoid-page}.article pre,.article pre code{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}.article pre{color:black;background:#f4f4f4;border:1px solid #bbb;overflow:visible;padding:3mm}.article pre code{font-size:8pt}.table-scroll{overflow:visible}.article table,.table-scroll table{min-width:0;font-size:8.6pt}.article th,.article td{padding:1.5mm}.article tr{break-inside:avoid}.article thead{display:table-header-group}.article a{color:black}.article p{orphans:2;widows:2}}
+</style>
+</head>
+<body id="top">
+<a class="skip" href="#manual">跳到工程手册</a>
+<header class="masthead"><div class="wrap">
+  <a class="brand" href="#top" aria-label="eFishient 工程手册首页"><span class="brand-symbol" aria-hidden="true"><i></i><i></i><i></i></span><span class="brand-name" lang="en">eFishient</span><span class="brand-tag">工程手册</span></a>
+  <a class="mastlink" href="eFishient.md">Markdown 源文件 <span aria-hidden="true">↗</span></a>
+</div></header>
+<main>
+  <section class="hero wrap" aria-labelledby="page-title">
+    <div class="hero-copy"><div class="hero-kicker">桌面软件 → USB 实体灯</div>
+      <h1 id="page-title"><span>Agent 工作</span><span>指示灯</span></h1>
+      <p class="intro">用三盏灯区分工具执行、模型等待和人工确认。先在屏幕上试灯，再把同一套状态接到桌面硬件。</p>
+      <div class="hero-links"><a class="primary" href="#console">打开走走灯 <span aria-hidden="true">↘</span></a><a class="secondary" href="#hardware">查看硬件与接线 <span aria-hidden="true">↘</span></a></div>
+    </div>
+    <section class="console" id="console" data-state="working" aria-labelledby="console-title">
+      <div class="console-head"><h2 id="console-title">走走灯面板</h2><div class="console-tools"><button type="button" class="motion-control" id="freeze-motion" aria-pressed="false" hidden>暂停动作</button><div class="mode-group" role="group" aria-label="面板模式"><button type="button" id="demo-mode" aria-pressed="true">演示</button><button id="live-mode" type="button" aria-pressed="false" disabled>实时</button></div></div></div>
+      <div class="console-body" id="demo-panel">
+        <div class="actor-visual" id="demo-actor" aria-hidden="true"><canvas></canvas><div class="model actor-fallback"><div class="housing"><i class="lamp red"></i><i class="lamp yellow"></i><i class="lamp green"></i></div><div class="stem"></div><div class="base-top"></div><div class="base"></div></div></div>
+        <div class="reading"><div class="signal-label" id="panel-label">手动试灯</div>
+          <div class="state-flow"><strong class="state-title" role="status" id="state-title">执行中</strong></div>
+          <p class="explanation" id="state-detail">绿灯常亮，已观察到工具调用，例如运行测试或读写文件。</p>
+        </div>
+      </div>
+      <section class="session-panel" id="session-panel" aria-labelledby="session-list-heading" hidden>
+        <div class="session-heading"><h3 id="session-list-heading">会话状态</h3><span id="session-count" class="session-count" aria-live="polite" aria-atomic="true"></span></div>
+        <details class="session-picker" id="session-picker" hidden><summary>选择会话 <span data-picker-count></span></summary><div class="picker-list" data-picker-list></div></details>
+        <ul class="session-list" id="session-list" role="list"></ul>
+        <p class="session-empty" id="session-empty" role="status">正在读取本机会话。</p>
+        <template id="session-template">
+          <li class="session-item"><details><summary class="session-summary">
+            <span class="actor-visual session-actor" aria-hidden="true"><canvas></canvas><span class="housing session-pillar actor-fallback"><i class="lamp red"></i><i class="lamp yellow"></i><i class="lamp green"></i></span></span>
+            <span class="session-reading"><span class="session-name" dir="auto"></span><span class="session-state"></span><span class="session-identity" dir="auto"></span></span><i class="session-arrow" aria-hidden="true"></i>
+          </summary><div class="session-extra"><p class="session-detail"></p><p class="session-age"></p></div></details></li>
+        </template>
+      </section>
+      <div class="console-foot" id="choices" role="group" aria-label="手动选择演示状态">
+        <button type="button" class="demo-choice" data-choice="working" aria-pressed="true">执行中</button><button type="button" class="demo-choice" data-choice="waiting" aria-pressed="false">等待中</button><button type="button" class="demo-choice" data-choice="attention" aria-pressed="false">待确认</button><button type="button" class="demo-choice" data-choice="stopped" aria-pressed="false">已结束</button><button type="button" class="demo-choice" data-choice="offline" aria-pressed="false">离线</button>
+      </div>
+      <div class="console-foot" id="live-foot" hidden><p class="live-note" id="live-note">自动刷新本机状态，可切到演示手动试灯。</p></div>
+      <noscript><p>启用 JavaScript 即可切换灯态。</p></noscript>
+    </section>
+  </section>
+  <div class="manual" id="manual"><div class="manual-layout wrap">
+    <nav class="toc" aria-label="手册目录"><div class="toc-title">手册目录</div><div class="toc-items">
+      <a href="#light">灯态与优先级</a><a href="#software">软件原型</a><a href="#sources">Agent 事件接入</a><a href="#hardware">硬件与接线</a><a href="#usb">USB 通信</a><a href="#verify">联调与验收</a>
+    </div></nav>
+    <article class="article"><h2 id="light">灯语与判定</h2>
+<table>
+<thead>
+<tr>
+<th>灯的表现</th>
+<th>状态</th>
+<th>看到它意味着什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>红灯常亮</td>
+<td>停止 · <code>stopped</code></td>
+<td>收到本轮完成、失败或已知中断事件，可以回来看结果。</td>
+</tr>
+<tr>
+<td>红灯慢闪</td>
+<td>待确认 · <code>attention</code></td>
+<td>至少一个会话发出了审批或提问。查看 Agent 界面，处理后由接入端更新。</td>
+</tr>
+<tr>
+<td>黄灯常亮</td>
+<td>思考或等待 · <code>waiting</code></td>
+<td>回合已开始，目前没有已知工具在执行。包括模型生成、等待响应及两次工具之间的时间。</td>
+</tr>
+<tr>
+<td>绿灯常亮</td>
+<td>工具活动 · <code>working</code></td>
+<td>已收到工具调用开始，尚未收齐结束事件。例如读写文件、运行测试。</td>
+</tr>
+<tr>
+<td>三灯全灭</td>
+<td>无有效状态 · <code>offline</code></td>
+<td>尚未接入、会话已过期或设备失联。只有收到停止事件才会以红灯报告停止。</td>
+</tr>
+</tbody>
+</table>
+<p>一次典型工作流是 <strong>提交需求（黄）→ 运行测试（绿）→ 请求批准（红闪）→ 回到模型汇总（黄）→ 本轮结束（红常亮）</strong>。能提供“批准并开始执行”事件的适配器，还可在红闪与黄灯之间显示绿灯。黄灯表示可观测的等待区间，无法证明模型内部此刻正在推理。</p>
+<p><strong>多个会话共用一盏 USB 实体灯时，优先级为待确认 &gt; 工具活动 &gt; 思考或等待 &gt; 已停止。</strong> 有会话申请权限时，实体灯会优先闪红。软件面板上的每座灯始终显示各自会话的状态。</p>
+<h2 id="software">先让软件灯跑起来</h2>
+<p><strong>只想体验灯语</strong>，直接双击同目录的 <code>eFishient.html</code>，点选状态。<strong>要跟随真实 Agent 或测试实体灯</strong>，从浏览器打开本地接收器地址。此时页面默认显示实时状态，也可以切换到手动演示。</p>
+<p>第一版以 <strong>Windows 10/11、PowerShell、Python 3.10+ 和 Edge 或 Chrome</strong> 为运行环境。软件灯只用 Python 标准库。以下 Python 命令从包含 <code>efishient.py</code> 的目录执行。从源码运行时，先在项目根目录执行 <code>cd python</code>。硬件固件在项目根目录的 <code>firmware/</code>。</p>
+<pre><code class="language-powershell">python efishient.py serve
+</code></pre>
+<p>在浏览器打开 <a href="http://127.0.0.1:8765/">本机软件灯</a>，保持上面的终端运行。在第二个 PowerShell 中逐条发送下列事件，每条之间留一两秒看灯变化。</p>
+<pre><code class="language-powershell">python efishient.py send begin
+python efishient.py send tool_start --tool tests --call t1
+python efishient.py send attention --tool tests --call t1
+python efishient.py send resume --tool tests --call t1
+python efishient.py send tool_end --tool tests --call t1
+python efishient.py send end
+python efishient.py send detach
+</code></pre>
+<p>预期顺序是 <strong>黄 → 绿 → 红闪 → 绿 → 黄 → 红常亮 → 熄灭</strong>。这里的 <code>resume</code> 由测试者显式发送，表示测试者已经应答。实际 Agent 能否报告这个瞬间，取决于它提供的接口。按 Ctrl+C 停止接收器。</p>
+<p><strong>数据流</strong></p>
+<pre><code class="language-text">Codex / Claude Code 的 Hook      其他 Agent 的 SDK 回调
+             │                         │
+             └──── 本机 HTTP 事件 ──────┘
+                          ↓
+               efishient.py · 会话状态
+                   ├─ 浏览器软件灯
+                   └─ usb_lamp.py → USB 数据线 → Pico H → 三颗 LED
+</code></pre>
+<p>接收器默认监听 <code>127.0.0.1:8765</code>。升级时如果该端口仍有旧版 StackLamp，桌面程序会并行启动新版到 <code>127.0.0.1:8766</code>。同一套 Codex Hook 会把事件送到两者，可在<a href="http://127.0.0.1:8766/#console">升级期间的本机面板</a>查看。Hook 转发来源、会话、事件和必要的调用标识。提示词、命令正文、工具结果及对话文件都不用传。状态保存在内存里，重新启动后从熄灯开始。长任务默认连续 <strong>15 分钟</strong>没有事件即过期。只有能确认任务仍存活的 SDK 或包装器才应主动发 <code>heartbeat</code>。已知有长时间静默编译时可用 <code>python efishient.py serve --ttl 3600</code>。</p>
+<p>只看本机的 Codex 会话时，用 <code>python efishient.py serve --source codex --follow-codex</code> 启动接收器。它结合本机回合索引与当前回合的工具调用记录，按调用 ID 配对开始与返回。原生 Hook 继续报告审批和结束。部分桌面调用先只公开统一入口 <code>exec</code>，此时角色亮绿灯走路。有些联网工具直到返回才公开类别，角色随后用收发动作收尾。桌面版连接旧接收器时，会用随包解释器在本机补读运行状态。要略过负责看灯的聊天，可追加 <code>--exclude-session &lt;会话 ID&gt;</code>。</p>
+<p>每个会话都有一个带标题的「走走灯」。普通工作时角色迈步走路。工具类别尚在识别时，角色继续走，卡片显示「工具执行中」。终端和文件工具运行时，角色停步打铁。网页搜索和抓取会让它调节天线、收发信号。等待时亮黄灯托腮，需要确认时站住举手、红灯慢闪。收到回合结束信号后，它坐下举起对勾，红灯常亮。离线时三盏灯熄灭。<a href="assets/classic/走走灯-五态动画.html#long-local">预览持续执行</a></p>
+<p>在“选择会话”里勾选要看的角色，浏览器会记住选择。隐藏会话只影响网页显示，接收器和 USB 实体灯仍跟踪所有会话。可切到“演示”手动试五种姿势。移动项目时请保留同目录的 <code>assets/classic</code> 资源目录。</p>
+<h3>在 Windows 11 锁屏上查看状态</h3>
+<p>微软要求本地侧载的小组件开启「开发人员模式」才能在系统宿主里测试。安装助手的只读检查会分别报告组件注册状态和开发人员模式，整机设置由用户控制。<a href="https://github.com/microsoft/WindowsAppSDK-Samples/tree/main/Samples/Widgets#widgetprovider-app-distribution">微软小组件分发说明</a></p>
+<p>右键桌面角色，打开「锁屏状态卡」，安装小组件并勾选「发布所选会话数量」。从同一菜单打开 Windows 锁屏设置，在「小组件 → 添加小组件」中选择「eFishient · Codex 状态」。首次安装本地开发包需要 Windows 管理员确认。</p>
+<p>小卡按所选会话的数量和状态变化，角色优先举手提示待确认，执行时可显示打铁或收发姿势。显示时机由系统调度。任务标题和审批内容保留在解锁后的桌面。<a href="https://support.microsoft.com/en-us/windows/experience/personalization/customize-the-lock-screen-in-windows">微软锁屏设置说明</a></p>
+<h2 id="sources">接入 Codex、Claude Code 与其他 Agent</h2>
+<p>在软件灯验收通过后，选择自己使用的 Agent 运行一条命令。脚本会根据本机 Python 和脚本的实际绝对路径打印配置 JSON。移动目录或更换解释器后应重新生成。</p>
+<pre><code class="language-powershell">python agent_hooks.py config codex
+python agent_hooks.py config claude
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>接入对象</th>
+<th>如何启用</th>
+<th>首次验证</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Codex 本地 CLI / 支持 Hooks 的桌面版本</td>
+<td>将输出中的 <code>hooks</code> 合并到 <code>%USERPROFILE%\.codex\hooks.json</code>。使用自定义 <code>CODEX_HOME</code> 时放在其根目录。也可先用可信项目的 <code>.codex/hooks.json</code>。在 CLI 的 <code>/hooks</code> 或桌面设置的 Hooks 页审阅并信任。</td>
+<td>开新回合，请它读一个本地文件。再在保留手动审批的环境中触发一次实际审批，对照界面观察红闪。本机已核对 Codex CLI <code>0.171.0-alpha.13.2</code> 的命令与 Hooks 开关。</td>
+</tr>
+<tr>
+<td>Claude Code 本地交互 CLI</td>
+<td>将输出中的 <code>hooks</code> 合并到项目 <code>.claude/settings.local.json</code>。要跨项目使用，改放 <code>%USERPROFILE%\.claude\settings.json</code>。</td>
+<td>用 <code>/hooks</code> 检查加载项，必要时重启会话，再用同样的读文件和审批流程验证。</td>
+</tr>
+</tbody>
+</table>
+<p>配置文件原本为空时可粘贴完整 JSON。已有配置时保留其他键，把生成的处理器追加到对应事件数组，每个事件只注册一次。脚本只打印配置，需在目标客户端启用。Hook 以观察模式运行，接收器关闭时会快速退出，审批仍由原客户端处理。<a href="https://developers.openai.com/codex/hooks/">Codex Hooks</a> · <a href="https://code.claude.com/docs/en/hooks">Claude Code Hooks</a> · <a href="https://code.claude.com/docs/en/settings">Claude Code 设置文件</a></p>
+<table>
+<thead>
+<tr>
+<th>能观测到的信号</th>
+<th>灯如何响应</th>
+<th>需要了解的边界</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>提交新回合。有支持时收到模型请求事件</td>
+<td>黄</td>
+<td>纯文本回答可能全程黄，结束才变红。工具间的等待也归黄。</td>
+</tr>
+<tr>
+<td><code>PreToolUse</code>。随后 <code>PostToolUse</code> 或受支持的失败回调</td>
+<td>工具发起时绿。全部工具返回后黄</td>
+<td>Pre 可能早于权限检查。很快的工具可能在两次显示刷新之间完成。单个工具报错后，Agent 仍可能修复并继续。</td>
+</tr>
+<tr>
+<td><code>PermissionRequest</code>。受支持的结构化提问</td>
+<td>红慢闪，优先于同会话其他工具</td>
+<td>这是请求信号。其他策略可能自动应答，人工批准后也可能要等关联的工具结束才能撤销红闪。自由文本里的一句问话通常只会触发回合结束、红常亮。</td>
+</tr>
+<tr>
+<td>主回合 <code>Stop</code>、受支持的中断或失败事件</td>
+<td>红常亮。会话退出可清除</td>
+<td>Claude Code 的 Esc 中断可能没有 <code>Stop</code>。静默时看上次事件时间，过期会熄灯。子代理结束不能据此结束主回合。</td>
+</tr>
+</tbody>
+</table>
+<p>Codex 的十项 Hook 包括 <code>SubagentStart</code> 和 <code>SubagentStop</code>。接收器按 <code>agent_id</code> 分别跟踪子代理的开始、工具、审批和结束。Claude Code 继续跟踪主会话。云端执行和各客户端未暴露的内置工具仍需单独核对。比如 Codex 托管网页搜索可能没有本地工具 Hook。CLI 的 Hook 也无法自动订阅另一台电脑或远程容器里的会话。Hook 或 JSON 文件需放在 Agent 实际运行的环境中。这里的环回地址要求接收器与 Agent 在同一主机网络环境。<a href="https://developers.openai.com/codex/hooks/">Codex 工具覆盖范围</a> · <a href="https://code.claude.com/docs/en/hooks#stop">Claude 的 Stop 与通知事件</a></p>
+<p><strong>要更精确地追踪 Codex 审批</strong>，后续可用 App Server 做自建交互客户端，持有目标会话，按请求 ID 配对审批请求与 <code>serverRequest/resolved</code>，结合工具生命周期重算灯态。对自行启动的非交互批任务，可让包装器读取 <code>codex exec --json</code> 的 JSONL，从 <code>item.started</code> / <code>item.completed</code> 判断工具活动，从 <code>turn.completed</code> / <code>turn.failed</code> 判断停止。这两条是扩展路线，当前附带代码走 Hooks。<a href="https://developers.openai.com/codex/app-server/">Codex App Server</a> · <a href="https://developers.openai.com/codex/noninteractive/">Codex 非交互模式</a></p>
+<p><strong>接其他 Agent</strong>，让其生命周期回调以 <code>Content-Type: application/json</code> 向 <code>POST /api/event</code> 发一条事件。比如启动构建工具时发送下面的数据，完成时用相同的 <code>turn</code> 与 <code>call</code> 发送 <code>tool_end</code>。会话显示结果可直接查询 <code>GET /api/state</code>。</p>
+<pre><code class="language-json">{&quot;source&quot;:&quot;my-agent&quot;,&quot;session&quot;:&quot;desk-01&quot;,&quot;turn&quot;:&quot;r1&quot;,&quot;event&quot;:&quot;tool_start&quot;,&quot;tool&quot;:&quot;build&quot;,&quot;call&quot;:&quot;c1&quot;}
+</code></pre>
+<p>必填字段为 <code>source</code>、<code>session</code>、<code>event</code>。每个新回合先发 <code>begin</code>，为并行调用分配不同的 <code>call</code>。可用事件还包括 <code>waiting</code>、<code>attention</code>、<code>resume</code>、<code>heartbeat</code>、<code>end</code>、<code>detach</code>。工具开始、结束都需带 <code>tool</code> 或 <code>call</code>。人工交互用同一标识成对发送 <code>attention</code> 与 <code>resume</code>。同一会话内按发生顺序发送，回合和调用标识在各自作用域内保持唯一。只有进程存活信号的工具只能可靠报告启动与退出。若要区分等待与执行，需要在工具调用处增加回调。</p>
+<h2 id="hardware">实体灯的物料与接线</h2>
+<p>推荐 <strong>Raspberry Pi Pico H（第一代 RP2040，预焊排针）+ 三颗独立低电流 LED</strong>。三个灯位从上到下固定为红、黄、绿，只有一色点亮。电脑通过一根 Micro-USB 数据线同时供电和发状态，板上运行 CircuitPython，初版不需要焊接。<a href="https://www.raspberrypi.com/documentation/microcontrollers/pico-series.html">Pico 系列与 H 型号说明</a></p>
+<table>
+<thead>
+<tr>
+<th>物料</th>
+<th>数量</th>
+<th>选型和用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Raspberry Pi Pico H</td>
+<td>1 块</td>
+<td>第一代、带排针、Micro-USB。插面包板中缝。</td>
+</tr>
+<tr>
+<td>5 mm 低电流漫射 LED</td>
+<td>红、黄、绿各 1 颗</td>
+<td>选在 2 mA 标注亮度的型号。绿色可选传统黄绿色。示例为 Kingbright WP7113LID / LYD / LGD。</td>
+</tr>
+<tr>
+<td>470 Ω、1/4 W 电阻</td>
+<td>3 只</td>
+<td>每颗 LED 独用一只。</td>
+</tr>
+<tr>
+<td>400 孔面包板、公对公杜邦线</td>
+<td>1 块、约 4–8 根</td>
+<td>固定 Pico，用公共地线回流。</td>
+</tr>
+<tr>
+<td>USB-A 或 USB-C 转 Micro-B 数据线</td>
+<td>1 根</td>
+<td>电脑侧接口按实物选择。线材须能传数据。</td>
+</tr>
+<tr>
+<td>遮光隔片、漫射面罩、小外壳</td>
+<td>各 1 套，可后加</td>
+<td>黑色隔片隔开三格，避免串光。外壳留出 USB 口和走线空间。</td>
+</tr>
+</tbody>
+</table>
+<p><strong>桌面面包板原型预留人民币 50–100 元</strong>，作为采购规划估算，含板、灯、电阻、面包板、跳线和数据线。定制外壳、运费另计，已有线材和面包板可复用。</p>
+<p>拔下 USB 后接线。Pico 元件面朝上，USB 插座朝上，左上角起为物理 1 脚。<code>GP2</code> 是 GPIO 名称，对应物理 <strong>4</strong> 脚。每一路都按“输出 → 电阻 → LED 阳极 → LED 阴极 → 公共地”的方向连接。</p>
+<table>
+<thead>
+<tr>
+<th>灯位</th>
+<th>GPIO</th>
+<th>Pico 物理脚</th>
+<th>连法</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>上 · 红</td>
+<td>GP2</td>
+<td>4</td>
+<td>GP2 → 470 Ω → 红 LED 阳极</td>
+</tr>
+<tr>
+<td>中 · 黄</td>
+<td>GP3</td>
+<td>5</td>
+<td>GP3 → 470 Ω → 黄 LED 阳极</td>
+</tr>
+<tr>
+<td>下 · 绿</td>
+<td>GP4</td>
+<td>6</td>
+<td>GP4 → 470 Ω → 绿 LED 阳极</td>
+</tr>
+<tr>
+<td>公共回路</td>
+<td>GND</td>
+<td>3，或 8</td>
+<td>三颗 LED 阴极 → 面包板地排 → Pico GND</td>
+</tr>
+</tbody>
+</table>
+<pre><code class="language-text">GP2 ──[470 Ω]───|&gt;|────┐
+GP3 ──[470 Ω]───|&gt;|────┼── GND
+GP4 ──[470 Ω]───|&gt;|────┘
+                A K
+</code></pre>
+<p>图中三路从上到下为红、黄、绿。<code>A</code> 为阳极，<code>K</code> 为阴极。三个阴极共地，三个 GPIO 各自控制一路。</p>
+<p>LED 未剪脚时长脚通常是阳极，剪过脚可按器件数据表的封装标记判定。Pico 的 GPIO 为 <strong>3.3 V</strong>。以正向压降 2.0 V 的 LED 估算，单路电流为 <code>(3.3 − 2.0) / 470 ≈ 2.8 mA</code>。如果想换成更大、更亮的 12 V 或 24 V 成品塔灯，要按额定电压和电流另配电源与驱动级，保留相同上位机协议。<a href="https://datasheets.raspberrypi.com/pico/Pico-R3-A4-Pinout.pdf">官方 Pico 引脚图</a> · <a href="https://circuitpython.org/board/raspberry_pi_pico/">Pico GPIO 电平</a> · <a href="https://www.kingbrightusa.com/images/catalog/SPEC/WP7113LGD.pdf">参考绿色 LED 电气参数</a></p>
+<h2 id="usb">把状态送到 USB 灯</h2>
+<ol>
+<li><strong>刷入固件运行环境。</strong> 从官方板卡页下载适用于第一代 Raspberry Pi Pico 的稳定版 CircuitPython UF2。使用空白开发板，按住 BOOTSEL 插入 USB，看到 <code>RPI-RP2</code> 盘后松开，把 UF2 拖入。自动重启后会出现 <code>CIRCUITPY</code> 盘。<a href="https://circuitpython.org/board/raspberry_pi_pico/">CircuitPython Pico 下载页</a></li>
+<li><strong>放入两份程序。</strong> 将交付目录 <code>firmware</code> 里的 <code>boot.py</code> 和 <code>code.py</code> 复制到 <code>CIRCUITPY</code> 根目录。等待保存完成、安全弹出并重新插拔。<code>boot.py</code> 启用独立的 USB CDC 数据口，<code>code.py</code> 从该口读指令、控制 GPIO。此配置只启用一个应用串口，保留磁盘用于编辑。<a href="https://docs.circuitpython.org/en/latest/shared-bindings/usb_cdc/">CircuitPython USB CDC</a></li>
+<li><strong>找到板子。</strong> 在 PC 上运行下方前两条命令，对比插拔前后的端口列表，也可在设备管理器查看“端口 (COM 和 LPT)”。用实际编号替换第三条命令里的 <code>COM7</code>。第一次部署都以人工选定并成功握手的端口为准。<a href="https://pyserial.readthedocs.io/en/latest/tools.html">pySerial 端口枚举</a></li>
+<li><strong>开始联动。</strong> 保持 <code>efishient.py serve</code> 运行，在另一终端启动转发器。用软件版的 <code>send</code> 命令做一轮台架测试，再启用真实 Agent。在这些测试中，网页选“实时”。网页演示不会驱动实物。</li>
+</ol>
+<pre><code class="language-powershell">python -m pip install pyserial
+python -m serial.tools.list_ports -v
+python usb_lamp.py --port COM7
+</code></pre>
+<p><strong>串口协议</strong>使用 ASCII 文本和换行符 LF。一问一答。先握手，然后约每秒发一帧完整灯态。ACK 序号用于核对回包。灯效由 Pico 本地计时，红慢闪每 0.5 秒切换一次亮灭。</p>
+<table>
+<thead>
+<tr>
+<th>电脑发送</th>
+<th>Pico 返回</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HELLO STACKLAMP/1</code></td>
+<td><code>READY STACKLAMP/1</code></td>
+<td>确认端口接的是运行对应固件的灯。</td>
+</tr>
+<tr>
+<td><code>SET 1 working</code></td>
+<td><code>ACK 1</code></td>
+<td>绿灯常亮。状态名与软件灯完全一致。</td>
+</tr>
+<tr>
+<td><code>SET 2 attention</code></td>
+<td><code>ACK 2</code></td>
+<td>红灯慢闪。重复发送相同状态会续期并保持闪烁节奏。</td>
+</tr>
+</tbody>
+</table>
+<p>接收器不可达时，转发器发送 <code>offline</code>。转发器消失且板子仍有电时，固件检测串口断开即熄灯，或在最后一个有效状态帧后约 <strong>5 秒</strong>熄灯。USB 拔掉会直接断电。恢复连接后重新握手，发送当时最新的完整灯态。</p>
+<h2 id="verify">从台架到桌面的验收</h2>
+<table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>操作</th>
+<th>通过条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1 · 软件灯</td>
+<td>双击 HTML 试五种状态，再启动服务，逐条运行七个 <code>send</code> 示例。</td>
+<td>红闪、红常亮能分清。实时模式按七步顺序显示，停止服务后页面显示断联。</td>
+</tr>
+<tr>
+<td>2 · Agent 接入</td>
+<td>依次观察一次纯文本回答、一次持续数秒的工具调用、一次确认请求及回合结束。</td>
+<td>用 Agent 界面对照灯色。记录该客户端能否报告批准或中断。不开审批的回合不应期待红闪。</td>
+</tr>
+<tr>
+<td>3 · 并行会话</td>
+<td>A 运行两个带不同 <code>call</code> 的工具。B 请求确认。先结束 A 的一个工具，再处理 B。</td>
+<td>B 待确认时红闪优先。B 应答后，A 剩余工具仍令绿灯亮。最后一个活动工具结束后回黄。</td>
+</tr>
+<tr>
+<td>4 · 硬件联调</td>
+<td>逐色点亮，测各电阻两端压降并按 <code>I = V / 470 Ω</code> 估算电流。随后分别停服务、停转发器、拔线再插回。</td>
+<td>同时至多亮一色，软硬件在约两个刷新周期内一致。失联熄灭，恢复后显示最新状态。</td>
+</tr>
+<tr>
+<td>5 · 成品化</td>
+<td>用三格遮光壳固定灯位，固定板卡并给 USB 线留应力释放。按日常距离和光线观察。</td>
+<td>抬头即可区分三色，红闪能引起注意。确认亮度合适后再焊接到洞洞板或设计 PCB。</td>
+</tr>
+</tbody>
+</table>
+<p><strong>排查顺序。</strong> 手工事件能点亮网页而 Agent 不能，先看 Hook 是否加载、是否已信任，以及脚本路径是否仍有效。网页正确而实体灯不亮，先确认转发器握手，再检查数据线、COM 口占用、LED 极性与公共地线。看到绿灯很快转黄，可以用持续数秒的测试任务复查。</p>
+<p><strong>本机实测（2026-11-29，Windows）。</strong> 本机 Codex 的 8 项 StackLamp Hook 已启用并通过信任审阅。第一次测试中，22:18:50 Codex 停下来等用户选择，网页红灯慢闪。22:19:11 用户选择“继续”，Codex 收到答复并恢复活动。22:19:19 回合结束，红灯常亮。此次 PowerShell 未能启动，Windows 沙箱自检报告需要更新。这轮记录对应结构化人工提问，下一组记录单独验证原生工具权限审批。</p>
+<p><strong>成功执行的对照。</strong> 第二次，Codex 调用只读计算工具统计 10,464 以内的素数，工具运行 4.001 秒，期间亮绿灯。结果返回后亮黄灯，回合结束后红灯常亮。工具结果与独立计算一致，共 1,281 个素数，总和 6,268,622。以上均为北京时区的现场记录。临时会话关闭后，收到会话退出事件，灯熄灭，服务继续监听。USB 固件和串口协议已做模拟验证，具体 COM 编号、亮度和电流待实物验收。</p>
+<p><strong>原生权限审批。</strong> 第三次在 Codex 原生终端对只读工具 <code>prime_stats(limit=12000)</code> 发起单次审批。22:25:48.103 发出审批请求，灯为红慢闪。22:25:52.754 终端返回允许，22:25:52.757 工具真正开始执行。约 6 秒的执行期内一直红闪。22:25:58.759 工具返回（1,438 个素数，总和 8,034,435），22:25:59.043 灯转黄，22:26:02.198 回合结束后红灯常亮。审批前有约 0.28 秒的绿灯，来自工具调用发起。现有 Hook 能看到请求和工具结束，接收器没有收到本次“已批准”的单独事件。</p></article>
+  </div></div>
+</main>
+<footer class="footbar"><div class="wrap"><span><b lang="en">eFishient</b> / 工程手册</span><a href="#top">返回顶部 ↑</a></div></footer>
+<script src="assets/classic/walklight-frames.js"></script>
+<script src="assets/classic/walklight-player.js"></script>
+<script src="assets/classic/walklight-picker.js"></script>
+<script>
+(() => {
+  "use strict";
+  const byId = id => document.getElementById(id);
+  const display = {
+    stopped: ["已结束", "红灯常亮，本轮工作已结束。"],
+    attention: ["待确认", "红灯慢闪，请回到 Agent 界面确认或补充输入。"],
+    waiting: ["等待中", "黄灯常亮，正在等待模型响应或下一步活动。"],
+    working: ["执行中", "绿灯常亮，已观察到工具调用，例如运行测试或读写文件。"],
+    offline: ["离线", "三灯熄灭，当前会话进度未知。"]
+  };
+  const displayPanel = byId("console");
+  const demoButton = byId("demo-mode");
+  const liveButton = byId("live-mode");
+  const sessionList = byId("session-list");
+  const sessionRows = new Map();
+  const actors = new Map();
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  let freeze = false;
+  const observer = typeof IntersectionObserver === "function" ? new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      const actor = actors.get(entry.target);
+      if (actor) {
+        actor.inView = entry.isIntersecting;
+        actor.player?.setPaused(freeze || reduced.matches || !actor.inView);
+      }
+    }
+  }) : null;
+  const choiceButtons = Array.from(document.querySelectorAll("[data-choice]"));
+  const localHost = ["localhost","[::1]","::1"].includes(location.hostname) || /^127(?:\.\d{1,3}){3}$/.test(location.hostname);
+  const liveAvailable = localHost && ["http:","https:"].includes(location.protocol);
+  let mode = "";
+  let demoState = "working";
+  let revision = 0;
+  let activeRequest = null;
+  let nextPoll = null;
+  let lastSessions = [];
+  let sessionNotice = "", sessionTotal = 0, listConfirmed = false;
+  const pickerRoot = byId("session-picker");
+  const picker = typeof window.createWalklightPicker === "function"
+    ? window.createWalklightPicker(pickerRoot, rows => {if (mode === "live") drawSessions(rows);}) : null;
+
+  function setText(nodeOrId, value) {
+    const target = typeof nodeOrId === "string" ? byId(nodeOrId) : nodeOrId;
+    if (target.textContent !== value) target.textContent = value;
+  }
+  function showActor(host, state, entry) {
+    let actor = actors.get(host);
+    const kind = state === "working" ? entry?.tool_kind : undefined;
+    const observation = entry?.observation;
+    if (actor && actor.state === state && actor.toolKind === kind && actor.observation === observation) return;
+    const initialAge = entry?.state_age ?? ((!actor || actor.state === "offline") ? entry?.age : 0);
+    if (!actor) {
+      host.dataset.ready = "false";
+      actor = {state, player:null, inView:true};
+      actors.set(host, actor);
+      if (typeof window.createWalklightPlayer === "function") {
+        try {
+          actor.player = window.createWalklightPlayer(host.querySelector("canvas"), {
+            sessionId: entry?.session,
+            deferInitial: true,
+            onLoading() {if (actors.get(host) === actor) host.dataset.ready = "false";},
+            onReady() {if (actors.get(host) === actor) host.dataset.ready = "true";},
+            onError() {if (actors.get(host) === actor) host.dataset.ready = "false";}
+          });
+        } catch { /* The CSS lamps remain visible. */ }
+        observer?.observe(host);
+      }
+    }
+    actor.state = state;
+    actor.toolKind = kind;
+    actor.observation = observation;
+    actor.player?.setPaused(freeze || reduced.matches || !actor.inView);
+    if (entry) actor.player?.setSnapshot(state, initialAge, kind, observation);
+    else actor.player?.setState(state);
+  }
+  function removeActor(host) {
+    const actor = actors.get(host);
+    if (!actor) return;
+    observer?.unobserve(host);
+    actor.player?.destroy();
+    actors.delete(host);
+    host.dataset.ready = "false";
+  }
+  function updateMotion() {
+    const button = byId("freeze-motion");
+    displayPanel.dataset.motionPaused = String(freeze || reduced.matches);
+    button.hidden = typeof window.createWalklightPlayer !== "function";
+    button.disabled = reduced.matches;
+    button.setAttribute("aria-pressed", String(freeze || reduced.matches));
+    setText(button, reduced.matches ? "静态姿势" : freeze ? "恢复动作" : "暂停动作");
+    for (const actor of actors.values()) actor.player?.setPaused(freeze || reduced.matches || !actor.inView);
+  }
+  function drawSessions(entries) {
+    const keep = new Set();
+    const ordered = [];
+    for (const entry of entries) {
+      if (!entry || typeof entry.session !== "string" || !entry.session || typeof entry.source !== "string") continue;
+      const key = JSON.stringify([entry.source, entry.session]);
+      if (keep.has(key)) continue;
+      keep.add(key);
+      let row = sessionRows.get(key);
+      if (!row) {
+        row = byId("session-template").content.firstElementChild.cloneNode(true);
+        row.dataset.session = entry.session;
+        row.dataset.source = entry.source;
+        sessionRows.set(key, row);
+      }
+      const state = Object.prototype.hasOwnProperty.call(display, entry.state) ? entry.state : "offline";
+      if (row.dataset.state !== state) row.dataset.state = state;
+      showActor(row.querySelector(".session-actor"), state, entry);
+      const name = typeof entry.session_title === "string" ? entry.session_title.trim() : "";
+      setText(row.querySelector(".session-name"), name || "未命名会话");
+      const toolLabel = state === "working" && (entry.tool_kind === "local" || entry.tool_kind === "network")
+        ? (entry.tool_kind === "local" ? "本地工具" : "网络工具") : "";
+      const stateLabel = state === "working" && entry.observation === "recent_tool" ? (toolLabel ? "刚完成" : "工具刚完成")
+        : state === "working" && entry.observation === "running_tool" && !toolLabel ? "工具执行中" : display[state][0];
+      setText(row.querySelector(".session-state"), toolLabel ? toolLabel + " · " + stateLabel : stateLabel);
+      setText(row.querySelector(".session-identity"), (entry.source === "codex" ? "Codex" : entry.source) + " · " + entry.session);
+      setText(row.querySelector(".session-detail"), typeof entry.detail === "string" && entry.detail.trim() ? entry.detail : display[state][1]);
+      setText(row.querySelector(".session-age"), Number.isFinite(entry.age) && entry.age >= 0 ? "距更新 " + Math.floor(entry.age) + " 秒" : "");
+      ordered.push(row);
+    }
+    for (const [key, row] of sessionRows) {
+      if (!keep.has(key)) {
+        removeActor(row.querySelector(".session-actor"));
+        row.remove(); sessionRows.delete(key);
+      }
+    }
+
+    // Move just the rows whose server rank changed. Keep open details and text selection.
+    const focused = sessionList.contains(document.activeElement) ? document.activeElement : null;
+    const selection = window.getSelection();
+    const anchor = selection?.anchorNode, end = selection?.focusNode;
+    const keepSelection = anchor && end && !selection.isCollapsed && sessionList.contains(anchor) && sessionList.contains(end);
+    const anchorOffset = selection?.anchorOffset, endOffset = selection?.focusOffset;
+    ordered.forEach((row, index) => {
+      const next = sessionList.children[index] || null;
+      if (next === row) return;
+      if (row.parentNode === sessionList && typeof sessionList.moveBefore === "function") sessionList.moveBefore(row, next);
+      else sessionList.insertBefore(row, next);
+    });
+    if (focused && focused !== document.activeElement) focused.focus({preventScroll:true});
+    if (keepSelection && anchor.isConnected && end.isConnected &&
+        (selection.anchorNode !== anchor || selection.focusNode !== end || selection.anchorOffset !== anchorOffset || selection.focusOffset !== endOffset)) {
+      selection.setBaseAndExtent(anchor, anchorOffset, end, endOffset);
+    }
+
+    setText("session-count", mode === "live" && listConfirmed ? sessionTotal + " 个会话" : "");
+    byId("session-empty").hidden = ordered.length > 0;
+    setText("session-empty", sessionTotal ? "会话已隐藏。打开“选择会话”可恢复显示。" : sessionNotice);
+  }
+  function renderSessions(data, notice) {
+    const live = mode === "live";
+    byId("session-panel").hidden = !live;
+    if (!live) {drawSessions([]); return;}
+    const hasList = Array.isArray(data.session_states);
+    if (!notice) lastSessions = hasList ? data.session_states : [];
+    const entries = notice ? lastSessions.map(row => ({...row, state:"offline", age:null, observation:null,
+      detail:"暂时无法确认这个会话的状态，恢复连接后会自动更新。"})) : lastSessions;
+    listConfirmed = hasList || data.sessions === 0 || entries.length > 0;
+    sessionTotal = entries.length;
+    sessionNotice = notice || (listConfirmed ? "当前没有会话，正在监听本机的新状态。" : "接收器尚未提供逐会话状态。");
+    pickerRoot.hidden = !picker;
+    drawSessions(picker ? picker.sync(entries) : entries);
+  }
+  function render(state, data = {}, notice = "") {
+    displayPanel.dataset.state = state;
+    if (mode === "live") {
+      removeActor(byId("demo-actor"));
+      const filter = data.source_filter === "codex" ? "Codex" : data.source_filter;
+      setText("live-note", notice && lastSessions.length ? notice : filter ? "仅监听 " + filter + " 的实时状态。" : "自动刷新本机状态，可切到演示手动试灯。");
+    } else {
+      showActor(byId("demo-actor"), state);
+      setText("state-title", display[state][0]);
+      setText("state-detail", display[state][1]);
+    }
+    renderSessions(data, notice);
+    for (const button of choiceButtons) button.setAttribute("aria-pressed", String(mode === "demo" && button.dataset.choice === state));
+  }
+  async function poll(activeRevision) {
+    if (activeRevision !== revision || mode !== "live") return;
+    const controller = new AbortController();
+    activeRequest = controller;
+    const timeout = setTimeout(() => controller.abort(), 2500);
+    try {
+      const response = await fetch("/api/state", {cache:"no-store", signal:controller.signal});
+      if (!response.ok) throw new Error("HTTP");
+      const data = await response.json();
+      if (!data || !Object.prototype.hasOwnProperty.call(display, data.state)) throw new Error("state");
+      if (activeRevision === revision) render(data.state, data);
+    } catch {
+      if (activeRevision === revision) render("offline", {}, "无法连接本机接收器，正在重连。");
+    } finally {
+      clearTimeout(timeout);
+      if (activeRequest === controller) activeRequest = null;
+      if (activeRevision === revision) nextPoll = setTimeout(() => poll(activeRevision), 800);
+    }
+  }
+  function switchMode(nextMode) {
+    if (mode === nextMode || (nextMode === "live" && !liveAvailable)) return;
+    mode = nextMode;
+    revision++;
+    clearTimeout(nextPoll);
+    if (activeRequest) activeRequest.abort();
+    const live = mode === "live";
+    demoButton.setAttribute("aria-pressed", String(!live));
+    liveButton.setAttribute("aria-pressed", String(live));
+    byId("choices").hidden = live;
+    byId("demo-panel").hidden = live;
+    byId("live-foot").hidden = !live;
+    setText("panel-label", liveAvailable ? "手动试灯" : "离线演示 · 手动试灯");
+    if (live) {
+      render("offline", {}, "正在连接本机接收器。");
+      poll(revision);
+    } else {
+      render(demoState);
+    }
+  }
+  choiceButtons.forEach(button => button.addEventListener("click", () => {
+    if (mode !== "demo") return;
+    demoState = button.dataset.choice;
+    render(demoState);
+  }));
+  demoButton.addEventListener("click", () => switchMode("demo"));
+  liveButton.addEventListener("click", () => switchMode("live"));
+  byId("freeze-motion").addEventListener("click", () => {freeze = !freeze; updateMotion();});
+  reduced.addEventListener("change", updateMotion);
+  updateMotion();
+  window.addEventListener("pagehide", event => {
+    if (event.persisted) return;
+    revision++;
+    clearTimeout(nextPoll);
+    activeRequest?.abort();
+    for (const host of actors.keys()) removeActor(host);
+    picker?.destroy();
+    observer?.disconnect();
+  });
+  liveButton.disabled = !liveAvailable;
+  if (!liveAvailable) liveButton.title = "通过本机 Python 服务打开手册即可使用实时模式";
+  switchMode(liveAvailable ? "live" : "demo");
+
+  document.querySelectorAll(".article table").forEach(table => {
+    const container = document.createElement("div");
+    container.className = "table-scroll";
+    table.before(container);
+    container.append(table);
+  });
+  const sections = Array.from(document.querySelectorAll(".toc-items a")).map(link => ({link, heading:byId(link.hash.slice(1))})).filter(section => section.heading);
+  function updateContents() {
+    if (!sections.length) return;
+    let selected = sections[0];
+    for (const section of sections) {
+      if (section.heading.getBoundingClientRect().top > 90) break;
+      selected = section;
+    }
+    for (const section of sections) {
+      if (section === selected) section.link.setAttribute("aria-current", "location");
+      else section.link.removeAttribute("aria-current");
+    }
+  }
+  addEventListener("scroll", updateContents, {passive:true});
+  updateContents();
+})();
+</script>
+</body>
+</html>

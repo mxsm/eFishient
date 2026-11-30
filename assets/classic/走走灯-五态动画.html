@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>走走灯 · 五态角色动画</title>
+<style>
+  :root{--ink:#1c263e;--muted:#525a61;--paper:#f7f0e1;--cream:#fff9e9;--rule:#c9bea9;--boot:#f3b637;--sans:"Inter","Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif}
+  *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 18% 2%,#fff8e9 0,transparent 55%),var(--paper);color:var(--ink);font:15px/1.55 var(--sans);min-height:100vh}button,input{font:inherit}button{cursor:pointer;color:inherit}button:disabled{cursor:default}button:focus-visible,input:focus-visible+label{outline:3px solid #126f80;outline-offset:3px}[hidden]{display:none!important}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .sheet{width:min(1140px,calc(100% - 10vw));margin:auto;padding:0 0 32px}.mast{display:flex;align-items:center;gap:12px;min-height:62px;border-bottom:1px solid var(--rule);font-size:12px;color:var(--muted)}.wordmark{font-size:21px;font-weight:780;line-height:1;letter-spacing:-.07em;color:var(--ink)}.divider{width:1px;height:14px;background:var(--rule)}
+  .intro{display:flex;align-items:flex-end;justify-content:space-between;gap:25px;padding:23px 0 24px}.intro h1{position:relative;isolation:isolate;display:inline-block;margin:0;font-size:clamp(43px,5.2vw,70px);font-weight:860;letter-spacing:-.08em;line-height:1.1}.intro h1::after{content:"";position:absolute;z-index:-1;height:.1em;left:.035em;right:-.02em;bottom:.005em;background:var(--boot);border-radius:75% 35% 70% 20%;transform:rotate(-2deg)}.intro p{margin:0 0 2px;color:var(--muted);font-size:14px}
+  .player{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(265px,.78fr);border:1.5px solid var(--ink);border-radius:14px;overflow:hidden;box-shadow:0 3px 0 #2831491c;background:var(--cream);--light:#76b35a;--lit-edge:#426237}
+  .player[data-state=waiting]{--light:#edae22;--lit-edge:#986410}.player:is([data-state=attention],[data-state=stopped]){--light:#e75e4c;--lit-edge:#9f4438}.player[data-state=offline]{--light:#9c9f99;--lit-edge:#616962}
+  .stage{position:relative;isolation:isolate;display:grid;place-items:center;min-width:0;height:clamp(446px,64vh,640px);overflow:hidden;background:radial-gradient(ellipse at 45% 42%,#fff7e5 0%,#fcf0d8 70%,#f5e6c9 100%)}.stage::before{content:"";pointer-events:none;position:absolute;inset:0;background:repeating-linear-gradient(3deg,#805a2a06 0 1px,transparent 1px 4px),repeating-linear-gradient(91deg,#ffffff2b 0 1px,transparent 1px 3px);opacity:.55}.stage canvas{position:absolute;inset:0;display:block;width:100%;height:100%;min-width:0;min-height:0;z-index:1}.stage-notice{position:absolute;z-index:2;bottom:12px;left:50%;transform:translateX(-50%);max-width:calc(100% - 24px);width:max-content;margin:0;padding:4px 10px;border-radius:5px;background:#fff9e9ed;text-align:center;font-size:12px;color:#4c5158}
+  .console{display:flex;flex-direction:column;justify-content:center;gap:clamp(16px,2.4vh,24px);min-width:0;padding:clamp(19px,2.5vw,35px);border-left:1px solid var(--rule);background:linear-gradient(115deg,#fff9ea,#fbf4e4)}.readout h2{margin:4px 0 5px;line-height:1.16;letter-spacing:-.06em;font-size:clamp(31px,3.3vw,47px);font-weight:805}.readout p{font-size:13px;line-height:1.7;margin:0;color:#4f565c;min-height:3.4em;max-width:25em}.light-name{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:#4b5055}.light-name::before,.swatch{content:"";display:block;width:12px;height:12px;border-radius:50%;background:var(--light);border:1px solid var(--lit-edge);box-shadow:inset 0 1px 1px #fff6}.player[data-state=offline] .light-name::before{background:transparent;border:2px solid #777d78}.player:is([data-state=stopped],[data-state=offline]) .readout p{color:var(--ink);font-weight:560}
+  .states{position:relative;margin:0;padding:0;border:0;min-width:0}.states legend{font-size:12px;font-weight:680;color:#4f555a;margin-bottom:7px;padding:0}.state-list{display:grid;gap:3px}.state-list input{position:absolute;opacity:0;width:1px;height:1px}.state-list label{display:flex;align-items:center;gap:10px;padding:6px 10px;min-height:34px;border:1px solid transparent;border-radius:5px;cursor:pointer;font-size:14px;font-weight:575;line-height:1.4}.state-list label:hover{background:#f0e8d5}.state-list input:checked+label{border-color:var(--ink);background:#253049;color:#fff9e9;font-weight:650}.state-list label[for=state-working]{--light:#80bd61;--lit-edge:#557948}.state-list label[for=state-waiting]{--light:#edb331;--lit-edge:#986b19}.state-list label:is([for=state-attention],[for=state-stopped]){--light:#ef6f58;--lit-edge:#a64c41}.state-list label[for=state-offline] .swatch{background:transparent;border:1.5px solid currentColor;box-shadow:none}.state-list label[for=state-attention] .swatch{outline:1px dashed currentColor;outline-offset:2px}
+  .transport{display:flex;align-items:center;flex-wrap:wrap;gap:7px;border-top:1px solid var(--rule);padding-top:13px}.transport button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:37px;padding:6px 11px;font-size:12px;font-weight:640;line-height:1.35;border:1px solid var(--ink);border-radius:5px;background:transparent}.transport button:hover:not(:disabled){background:#f7e9c8}.transport #pause{background:#f4bb4f}.transport #pause:hover:not(:disabled){background:#ffcb64}.transport #pause:disabled{background:#ece8db;color:#5a6063;border-color:#a5a497}.transport #auto[aria-pressed=true]{background:#253049;color:var(--cream)}
+  .pause-icon{display:inline-block;width:10px;height:11px;border-inline:3px solid currentColor}.transport #pause[aria-pressed=true] .pause-icon{width:0;height:0;border:5px solid transparent;border-left:8px solid currentColor;border-right:0}.transport #pause:disabled .pause-icon{display:none}.repeat{font:18px/1 "Segoe UI Symbol",sans-serif}.preference{margin:4px 0 0;font-size:11px;line-height:1.55;color:#5c6265}.footnote{font-size:12px;color:var(--muted);margin:10px 1px 0}
+  @media(max-width:780px){.sheet{width:calc(100% - 40px)}.player{grid-template-columns:minmax(0,1.38fr) minmax(235px,.9fr)}.console{padding:17px;gap:15px}.stage{height:clamp(435px,60vh,550px)}.intro{padding:18px 0}.readout h2{font-size:34px}}
+  @media(max-width:620px){.sheet{width:calc(100% - 26px);padding-bottom:18px}.mast{min-height:45px}.intro{padding:15px 0 17px;align-items:center;gap:12px}.intro p{font-size:12px;max-width:13em;line-height:1.6}.player{display:block}.stage{height:clamp(256px,40vh,385px)}.console{border-left:0;border-top:1px solid var(--rule);padding:13px 13px 14px;gap:12px}.readout{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:3px 8px}.readout h2{grid-column:1;grid-row:1;margin:0;font-size:29px}.light-name{grid-column:2;grid-row:1;font-size:11px}.readout p{grid-column:1/-1;max-width:none;min-height:3em;line-height:1.5;font-size:12px}.states legend{margin-bottom:5px;font-size:11px}.state-list{grid-template-columns:repeat(5,minmax(0,1fr));gap:3px}.state-list label{flex-direction:column;justify-content:center;gap:6px;padding:5px 0;min-height:44px;font-size:12px}.swatch{width:10px;height:10px}.transport{padding-top:9px}.transport button{flex:1;min-height:36px}.footnote{font-size:11px}}
+  @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+  .live-link{margin-inline-start:auto;color:var(--ink);font-weight:650;text-underline-offset:3px}
+  .live-link:focus-visible{outline:3px solid #126f80;outline-offset:3px}
+  .thinking-samples{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}.thinking-samples button{font-size:12px;line-height:1.4;padding:5px 10px;border:1px solid var(--rule);border-radius:5px;background:var(--cream)}.thinking-samples button:hover{border-color:var(--lit-edge)}
+  .thinking-samples button[aria-pressed="true"]{background:#e5efd7;color:#274725;border-color:#587746}
+  .light-name[data-finishing=true]{--light:#76b35a;--lit-edge:#426237}
+  .facing-control{display:inline-flex;flex:none;border:1px solid var(--rule);border-radius:5px;overflow:hidden}
+  .transport .facing-control button{min-height:35px;padding:5px 8px;border:0;border-radius:0;font-weight:500}
+  .transport .facing-control button+button{border-inline-start:1px solid var(--rule)}
+  .transport .facing-control button[aria-pressed=true]{background:#253049;color:var(--cream)}
+  .transport .facing-control button:focus-visible{outline-offset:-3px}
+</style>
+</head>
+<body>
+<div class="sheet">
+  <header class="mast"><span class="wordmark" lang="en">eFishient</span><span class="divider" aria-hidden="true"></span><span>角色动画</span><a class="live-link" href="http://127.0.0.1:8765/#console">查看实时会话 →</a></header>
+  <main>
+    <div class="intro"><h1>走走灯</h1><p>用五种姿势，读懂会话状态。</p></div>
+    <section class="player" id="player" data-state="working" aria-label="走走灯五态动画播放器">
+      <div class="stage" id="stage" data-ready="false">
+        <canvas id="character" width="700" height="570" role="img" aria-label="走走灯角色，执行中">走走灯角色动画。下方可阅读当前状态。</canvas>
+        <p id="stage-notice" class="stage-notice" role="status" hidden></p>
+      </div>
+      <div class="console">
+        <div class="readout" aria-live="polite" aria-atomic="true">
+          <span class="light-name" id="light-name">绿灯亮</span>
+          <h2 id="state-name">执行中</h2>
+          <p id="state-description">会话正在执行工具或任务。</p>
+        </div>
+        <div id="tool-samples" class="thinking-samples tool-samples" role="group" aria-label="选择执行动作">
+          <button type="button" data-kind="" aria-pressed="true">走动</button>
+          <button type="button" data-kind="local" aria-pressed="false">本地 · 持续打铁</button>
+          <button type="button" data-kind="network" aria-pressed="false">网络 · 持续收发</button>
+          <button type="button" id="short-tool" hidden>短工具收尾</button>
+        </div>
+        <div id="gait-samples" class="thinking-samples" role="group" aria-label="选择前进步态">
+          <button type="button" data-gait="" aria-pressed="true">随机步态</button>
+          <button type="button" data-gait="working" aria-pressed="false">自然步</button>
+          <button type="button" data-gait="walk_patrol" aria-pressed="false">背手巡街</button>
+          <button type="button" data-gait="walk_brisk" aria-pressed="false">摆臂赶路</button>
+          <button type="button" data-gait="walk_scout" aria-pressed="false">抬靴探步</button>
+        </div>
+        <div id="thinking-samples" class="thinking-samples" role="group" aria-label="预览思考动作" hidden>
+          <button type="button" data-gesture="blink">托腮眨眼</button><button type="button" data-gesture="glance">抬眼思索</button>
+          <button type="button" data-gesture="tap">轻点脸颊</button><button type="button" data-gesture="temple">揉太阳穴</button>
+          <button type="button" data-gesture="stretch">松肩伸臂</button>
+          <button type="button" data-gesture="think_balance">掌心天平</button><button type="button" data-gesture="think_angle">换个角度</button>
+          <button type="button" data-gesture="think_thread">理顺线头</button><button type="button" data-gesture="think_fold">把难题折小</button>
+        </div>
+        <fieldset class="states">
+          <legend>选择状态</legend>
+          <div class="state-list">
+            <input type="radio" name="state" id="state-working" value="working" checked><label for="state-working"><i class="swatch" aria-hidden="true"></i>执行中</label>
+            <input type="radio" name="state" id="state-waiting" value="waiting"><label for="state-waiting"><i class="swatch" aria-hidden="true"></i>等待中</label>
+            <input type="radio" name="state" id="state-attention" value="attention"><label for="state-attention"><i class="swatch" aria-hidden="true"></i>待确认</label>
+            <input type="radio" name="state" id="state-stopped" value="stopped"><label for="state-stopped"><i class="swatch" aria-hidden="true"></i>已结束</label>
+            <input type="radio" name="state" id="state-offline" value="offline"><label for="state-offline"><i class="swatch" aria-hidden="true"></i>离线</label>
+          </div>
+        </fieldset>
+        <div><div class="transport" aria-label="播放控制" role="group">
+          <button type="button" id="pause" aria-pressed="false"><i class="pause-icon" aria-hidden="true"></i><span>暂停动画</span></button>
+          <button type="button" id="auto" aria-pressed="false" title="每 3 秒切换一个状态"><span class="repeat" aria-hidden="true">↻</span><span>自动轮播</span></button>
+          <span class="facing-control" id="facing-control" role="group" aria-label="角色朝向">
+            <button type="button" data-facing="left" aria-pressed="false">朝左</button><button type="button" data-facing="right" aria-pressed="true">朝右</button>
+          </span>
+        </div><p class="preference" id="preference" hidden>已启用减少动态，角色以静态姿势显示。</p></div>
+      </div>
+    </section>
+    <p class="footnote">用方向键切换状态，或开启每 3 秒切换一次的轮播。</p>
+  </main>
+</div>
+<script src="./walklight-frames.js"></script>
+<script src="./walklight-player.js"></script>
+<script>
+(() => {
+  "use strict";
+  const get=id=>document.getElementById(id);
+  if (["127.0.0.1","localhost"].includes(location.hostname)) {
+    document.querySelector(".live-link").href="/#console";
+  }
+  const scenes=[
+    {id:"working",name:"执行中",lamp:"绿灯亮",description:"会话正在执行工具或任务。"},
+    {id:"waiting",name:"等待中",lamp:"黄灯亮",description:"思考时间越长，眼神和手势也会变化。点下方动作可直接预览。"},
+    {id:"attention",name:"待确认",lamp:"红灯慢闪",description:"会话正在等你确认或补充信息。"},
+    {id:"stopped",name:"已结束",lamp:"红灯常亮",description:"已收到结束信号。本轮工作已经停止。"},
+    {id:"offline",name:"离线",lamp:"三灯熄灭",description:"当前收不到会话信号，工作进度未知。"}
+  ];
+  const inputs=Array.from(document.querySelectorAll('input[name="state"]'));
+  const motion=window.matchMedia("(prefers-reduced-motion: reduce)");
+  const stage=get("stage"),canvas=get("character"),notice=get("stage-notice");
+  const pauseButton=get("pause"),autoButton=get("auto"),samples=get("thinking-samples");
+  const toolSamples=get("tool-samples");
+  const gaitSamples=get("gait-samples");
+  let toolKind="", previewGait="", missingThought=false;
+  let current=0,paused=motion.matches,cycling=false,timer=null,actor=null;
+  let recentTimer,waitingTimer,shortActive=false,replayTool=false;
+
+  function showNotice(message) {
+    notice.textContent=message;notice.hidden=!message;
+  }
+  function ready(state) {
+    if(state && state!==scenes[current].id) return;
+    stage.dataset.ready="true";showNotice("");
+    if(state==="waiting" && missingThought) showThoughtUnavailable();
+    if (state==="working" && !toolKind && previewGait && canvas.dataset.walklightGait!==previewGait)
+      showNotice("所选步态的图集未载入，正在显示自然步。请从完整解压的便携目录打开本页。");
+    if (shortActive && state==="waiting") {
+      shortActive=false;
+      get("state-description").textContent=scenes[current].description;
+      get("light-name").textContent=scenes[current].lamp;
+      delete get("light-name").dataset.finishing;
+      canvas.setAttribute("aria-label",scenes[current].description+" "+scenes[current].lamp+"。");
+    }
+  }
+  function unavailable(error,state) {
+    if(state && state!==scenes[current].id) return;
+    stage.dataset.ready="false";showNotice("角色画面未载入，请检查同目录的动画资源。");
+  }
+  function showThoughtUnavailable() {
+    missingThought=true;
+    showNotice("这个思考动作的图集未载入。请从完整解压的便携目录打开本页。");
+  }
+  function schedule() {
+    clearTimeout(timer);timer=null;
+    if(!cycling || paused || document.hidden) return;
+    timer=setTimeout(()=>select((current+1)%scenes.length),3000);
+  }
+  function updateControls() {
+    const still=motion.matches && !cycling;
+    pauseButton.disabled=still;
+    pauseButton.setAttribute("aria-pressed",String(still || paused));
+    pauseButton.querySelector("span").textContent=still ? "静态预览" : motion.matches
+      ? (paused ? "继续轮播" : "暂停轮播") : (paused ? "继续播放" : "暂停动画");
+    autoButton.setAttribute("aria-pressed",String(cycling));
+    autoButton.querySelector("span:last-child").textContent=cycling ? "关闭轮播" : "自动轮播";
+    get("preference").hidden=!motion.matches;
+    actor?.setPaused(paused || document.hidden);
+  }
+  function select(index,snapshot=false,restart=false) {
+    missingThought=false;
+    showNotice("");
+    const changed=current!==index;
+    current=index;
+    const scene=scenes[current];
+    samples.hidden=scene.id!=="waiting";
+    gaitSamples.hidden=scene.id!=="working" || Boolean(toolKind);
+    for (const button of gaitSamples.querySelectorAll("[data-gait]"))
+      button.setAttribute("aria-pressed", String(button.dataset.gait===previewGait));
+    toolSamples.hidden=scene.id!=="working" && !(replayTool && scene.id==="waiting");
+    get("short-tool").hidden=!toolKind || !actor;
+    get("short-tool").textContent=scene.id==="waiting" ? "重播短工具收尾" : "短工具收尾";
+    for(const button of toolSamples.querySelectorAll("[data-kind]")) {
+      button.hidden=scene.id!=="working" && !(replayTool && scene.id==="waiting" && button.dataset.kind);
+      button.setAttribute("aria-pressed",String(scene.id==="working" && !shortActive && button.dataset.kind===toolKind));
+    }
+    get("player").dataset.state=scene.id;
+    inputs[current].checked=true;
+    get("state-name").textContent=scene.name;
+    const toolDescription=toolKind==="local" ? "持续执行时反复挥锤，锤头落到砧面上激起火星。"
+      : "持续执行时反复调节天线、发出信号，再收回波。";
+    get("state-description").textContent=snapshot ? "工具已结束，最后一个动作收尾后亮起黄灯。"
+      : scene.id==="working" && toolKind ? (shortActive ? "这次工具调用很短，结束时会播完当前动作。" : toolDescription) : scene.description;
+    get("light-name").textContent=snapshot ? "绿灯收尾" : scene.lamp;
+    get("light-name").dataset.finishing=String(snapshot);
+    canvas.setAttribute("aria-label",get("state-description").textContent+" "+get("light-name").textContent+"。");
+    if(changed && actor && !snapshot) {stage.dataset.ready="false";showNotice("");}
+    if(snapshot) actor?.setSnapshot(scene.id);
+    else actor?.setState(scene.id,0,toolKind,restart,previewGait);
+    updateControls();schedule();
+  }
+  function cancelShort() {
+    clearTimeout(recentTimer);clearTimeout(waitingTimer);shortActive=false;
+  }
+  function choose(index) {cancelShort();cycling=false;select(index);}
+  function playShort() {
+    if(!actor || !toolKind) return;
+    cancelShort();cycling=false;shortActive=true;replayTool=true;select(0,false,true);
+    // Feed the same observations as a real short call. The player decides the
+    // final frame and crossfade; its clock starts when the texture is ready.
+    recentTimer=setTimeout(()=>actor.setSnapshot("working",0,toolKind,"recent_tool"),100);
+    waitingTimer=setTimeout(()=>select(1,true),320);
+  }
+  get("short-tool").addEventListener("click",playShort);
+  gaitSamples.addEventListener("click",event=>{
+    const button=event.target.closest("button[data-gait]");
+    if (!button || !actor) return;
+    previewGait=button.dataset.gait;
+    cancelShort();cycling=false;select(0,false,true);
+  });
+  get("facing-control").addEventListener("click",event=>{
+    const button=event.target.closest("button[data-facing]");
+    if(!button || !actor) return;
+    actor.setFacing(button.dataset.facing);
+    for(const choice of get("facing-control").querySelectorAll("button")) {
+      choice.setAttribute("aria-pressed",String(choice===button));
+    }
+  });
+  toolSamples.addEventListener("click",event=>{
+    const button=event.target.closest("[data-kind]");
+    if(!button || (current===0 && button.dataset.kind===toolKind && !shortActive && !cycling)) return;
+    toolKind=button.dataset.kind;
+    stage.dataset.ready="false";showNotice("");choose(0);
+  });
+  samples.addEventListener("click",event=>{
+    const name=event.target.closest("button")?.dataset.gesture;
+    if(!name || !actor) return;
+    cancelShort();cycling=false;paused=motion.matches;select(1);
+    actor.previewThinking(name);
+  });
+  inputs.forEach((input,index)=>{
+    input.addEventListener("change",()=>{if(input.checked) choose(index);});
+    input.addEventListener("click",()=>{if(cycling || shortActive) choose(index);});
+    input.addEventListener("keydown",event=>{
+      if(event.key!=="Home" && event.key!=="End") return;
+      event.preventDefault();
+      const target=event.key==="Home" ? 0 : scenes.length-1;
+      inputs[target].focus();choose(target);
+    });
+  });
+  pauseButton.addEventListener("click",()=>{paused=!paused;updateControls();schedule();});
+  autoButton.addEventListener("click",()=>{
+    if(shortActive) choose(current);
+    cycling=!cycling;
+    if(cycling) paused=false;
+    updateControls();schedule();
+  });
+  motion.addEventListener("change",()=>{
+    paused=motion.matches;cycling=false;updateControls();schedule();
+  });
+  document.addEventListener("visibilitychange",()=>{updateControls();schedule();});
+  window.addEventListener("pagehide",event=>{
+    cancelShort();clearTimeout(timer);timer=null;
+    if(!event.persisted) actor?.destroy();
+  });
+  window.addEventListener("pageshow",event=>{if(event.persisted){updateControls();schedule();}});
+  try {
+    if(typeof window.createWalklightPlayer!=="function") throw new Error("Missing player");
+    actor=window.createWalklightPlayer(canvas,{onReady:ready,onError:unavailable,deferInitial:true,
+      onThoughtUnavailable:showThoughtUnavailable});
+  } catch(error) {get("facing-control").hidden=true;unavailable(error);}
+  function followLink() {
+    const hash=location.hash;
+    toolKind=["#tools","#long-local","#short-local"].includes(hash) ? "local"
+      : ["#network","#long-network","#short-network"].includes(hash) ? "network" : "";
+    const thought=Array.from(samples.querySelectorAll("[data-gesture]")).find(
+      button=>hash==="#"+button.dataset.gesture.replace("_","-"));
+    if(thought) {choose(1);actor?.previewThinking(thought.dataset.gesture);}
+    else if(actor && ["#short-local","#short-network"].includes(hash)) playShort();
+    else choose(hash==="#thinking" ? 1 : 0);
+  }
+  window.addEventListener("hashchange",followLink);
+  followLink();
+})();
+</script>
+</body>
+</html>

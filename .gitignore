@@ -1,0 +1,4 @@
+/dist
+/python/eFishient-Classic.exe
+__pycache__/
+*.pyc

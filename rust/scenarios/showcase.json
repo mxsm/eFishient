@@ -1,0 +1,23 @@
+{
+  "session": "walklight-animation-tour",
+  "title": "走走灯 · 完整动作展演",
+  "duration_ms": 110500,
+  "events": [
+    { "at_ms": 0, "event": "begin" },
+    { "at_ms": 0, "event": "working" },
+    { "at_ms": 3700, "event": "tool_start", "call": "build", "kind": "local" },
+    { "at_ms": 7000, "event": "attention" },
+    { "at_ms": 8700, "event": "resume" },
+    { "at_ms": 11050, "event": "tool_end", "call": "build" },
+    { "at_ms": 12000, "event": "tool_start", "call": "lookup", "kind": "network" },
+    { "at_ms": 12300, "event": "tool_end", "call": "lookup" },
+    { "at_ms": 14600, "event": "working" },
+    { "at_ms": 18800, "event": "wait" },
+    { "at_ms": 93000, "event": "working" },
+    { "at_ms": 96300, "event": "stop" },
+    { "at_ms": 98700, "event": "offline" },
+    { "at_ms": 101800, "event": "begin" },
+    { "at_ms": 101800, "event": "working" },
+    { "at_ms": 109200, "event": "delete" }
+  ]
+}
