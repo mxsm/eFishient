@@ -622,6 +622,7 @@ pub fn run(
             selected = index;
         }
         let avatar::Presented { at, visual } = avatar.render(
+            &platform,
             &mut motion,
             Scene {
                 packs: &packs,
@@ -630,6 +631,7 @@ pub fn run(
                 bounds,
                 reduce,
                 drag,
+                dt,
             },
             &mut trace,
         )?;

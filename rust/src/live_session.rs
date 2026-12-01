@@ -20,6 +20,9 @@ fn reading(row: &Session) -> Option<(&'static str, Observation)> {
             "working",
             kind.map_or(Observation::Working, Observation::Running),
         ),
+        "attention" if kind == Some(ToolKind::Local) && row.observation == "running_tool" => {
+            ("attention", Observation::AttentionWithLocalTool)
+        }
         "attention" => ("attention", Observation::Attention),
         "waiting" => ("waiting", Observation::Waiting),
         "stopped" => ("stopped", Observation::Stopped),

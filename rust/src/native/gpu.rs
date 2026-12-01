@@ -139,14 +139,11 @@ impl Gpu {
         }
     }
 
-    pub(super) fn set_label(&mut self, label: &Label) -> Result<()> {
-        self.label = bitmap(
-            &self.context,
-            WIDTH as u32,
-            label.height as u32,
-            &label.bgra,
-        )?;
-        Ok(())
+    pub(super) fn set_label(&self, label: &Label) -> Result<()> {
+        unsafe {
+            self.label
+                .CopyFromMemory(None, label.bgra.as_ptr().cast(), WIDTH as u32 * 4)
+        }
     }
 
     pub(super) fn draw(

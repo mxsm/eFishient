@@ -340,6 +340,7 @@ fn run_live_inner(
             }
             let selected = skins.get(id).copied().unwrap_or(0);
             let avatar::Presented { at, visual } = walker.avatar.render(
+                &platform,
                 &mut row.motion,
                 Scene {
                     packs: &packs,
@@ -348,6 +349,7 @@ fn run_live_inner(
                     bounds,
                     reduce,
                     drag: walker.drag,
+                    dt,
                 },
                 &mut trace,
             )?;

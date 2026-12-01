@@ -12,7 +12,7 @@ from urllib.error import URLError
 from urllib.parse import unquote
 from urllib.request import ProxyHandler, Request, build_opener
 
-from agent_hooks import COMPANION_PORT, TOOL_KINDS_HEADER, codex_passive_tool, codex_tool_kind
+from agent_hooks import COMPANION_PORT, TOOL_KINDS_HEADER, codex_asks_user, codex_passive_tool, codex_tool_kind
 from codex_activity import CodexActivity, CodexSessionTitles, RECENT_TOOL_SECONDS
 from codex_deletions import CodexDeletions
 
@@ -84,14 +84,19 @@ def validate(payload):
 
 
 @dataclass
+class Prompt:
+    tool: str
+    # A name-only approval stays pending until all its matching calls finish.
+    candidates: set = field(default_factory=set)
+
+
+@dataclass
 class Session:
     turn: str = ""
     updated: float = 0
     ended: bool = False
     calls: dict = field(default_factory=dict)
     closed: set = field(default_factory=set)
-    # For an approval without a call ID, remember concurrent candidates.
-    # Every candidate must have finished before the approval can be cleared.
     prompts: dict = field(default_factory=dict)
     serial: int = 0
     tool_boundary: float = 0
@@ -131,7 +136,9 @@ class Session:
             if call and call in self.closed:
                 return
             candidates = {k for k, (name, _) in self.calls.items() if name == tool and tool}
-            self.prompts.setdefault(prompt, set()).update(candidates)
+            pending = self.prompts.setdefault(prompt, Prompt(tool))
+            pending.tool = pending.tool or tool
+            pending.candidates.update(candidates)
         elif event == "resume":
             self.prompts.pop(prompt, None)
         elif event == "tool_end":
@@ -153,10 +160,10 @@ class Session:
             if call:
                 self.prompts.pop(("call", call), None)
             tool_prompt = ("tool", actual_tool)
-            candidates = self.prompts.get(tool_prompt)
-            if candidates and key in candidates:
-                candidates.discard(key)
-                if not candidates:
+            pending = self.prompts.get(tool_prompt)
+            if pending and key in pending.candidates:
+                pending.candidates.discard(key)
+                if not pending.candidates:
                     del self.prompts[tool_prompt]
         if event in {"tool_start", "attention", "resume"} or (event == "waiting" and tool):
             # Explicit wait tools, fresh work, and approvals end the previous short display.
@@ -164,13 +171,18 @@ class Session:
             self.recent_kind = None
             self.recent_tool = False
 
+    def blocked(self, key, name):
+        return (("session", "") in self.prompts or key in self.prompts
+                or ("tool", name) in self.prompts)
+
     def display(self, now, codex, history):
-        if history and self.turn == history["turn"] and self.calls and not self.prompts:
+        same_live_turn = history and self.turn and self.turn == history["turn"] and not self.ended
+        if same_live_turn and self.calls:
             # If the native post-hook was lost, an explicit output for exactly
             # that call is also final. Never match by generic name or timing alone.
             finished = history.get("finished_calls", {})
             for key, (name, _) in list(self.calls.items()):
-                if key[0] == "call" and key[1] in finished:
+                if key[0] == "call" and key[1] in finished and not self.blocked(key, name):
                     del self.calls[key]
                     self.closed.add(key[1])
                     stamp = finished[key[1]]
@@ -181,7 +193,17 @@ class Session:
         state = self.state()
         kind = observation = None
         active_at = 0
-        if state == "working" and codex:
+        if state == "attention" and codex:
+            if any(codex_tool_kind(name) == "local" and not self.blocked(key, name)
+                   for key, (name, _) in self.calls.items()):
+                kind, observation = "local", "running_tool"
+            elif (same_live_turn and history["observation"] == "running_tool"
+                  and history.get("tool_kind") == "local"
+                  and all(codex_asks_user(prompt.tool) for prompt in self.prompts.values())):
+                # Typed execution history excludes the input tool itself. An
+                # approval for a command needs call identity, which this row lacks.
+                kind, observation = "local", "running_tool"
+        elif state == "working" and codex:
             name, active_at = next(reversed(self.calls.values()))
             kind = codex_tool_kind(name)
             observation = "running_tool"
@@ -191,7 +213,6 @@ class Session:
         # Hosted web search has no tool hook. A newer, typed history item in
         # the same turn can fill that gap. A completed item never replaces an
         # active hook call, and an earlier history item cannot revive a cleared approval.
-        same_live_turn = history and self.turn and self.turn == history["turn"] and not self.ended
         # A child can finish without a Stop hook from an older installation.
         # SQLite records completion to the nearest second.
         if (same_live_turn and history["state"] == "stopped" and history["updated"] + 1 >= self.updated
@@ -320,7 +341,7 @@ class Lamp:
                 "state": row["state"], "age": max(0, int(now - row["updated"])),
                 "detail": row["detail"], "observation": row.get("observation"),
             }
-            if row["state"] == "working" and row.get("tool_kind"):
+            if row["state"] in {"working", "attention"} and row.get("tool_kind"):
                 public["tool_kind"] = row["tool_kind"]
             if source == "codex" and row.get("turn"):
                 public["turn"] = row["turn"]

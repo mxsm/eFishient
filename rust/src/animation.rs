@@ -131,6 +131,7 @@ impl Playback {
                     | "stopped"
                     | "offline"
                     | "tool.local"
+                    | "tool.local.attention"
                     | "tool.network"
             ) {
                 return Err(format!("playback 里的状态槽 {slot} 无效"));

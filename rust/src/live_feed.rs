@@ -118,6 +118,9 @@ fn parse(value: &Value) -> io::Result<Snapshot> {
         }
         let title = field(row, "session_title");
         let kind = field(row, "tool_kind");
+        let observation = field(row, "observation");
+        let tool_visible = (state == "working" && matches!(kind, "local" | "network"))
+            || (state == "attention" && observation == "running_tool" && kind == "local");
         result.rows.push(Session {
             id: id.into(),
             title: if title.is_empty() {
@@ -127,14 +130,9 @@ fn parse(value: &Value) -> io::Result<Snapshot> {
             }
             .into(),
             state: state.into(),
-            observation: field(row, "observation").into(),
+            observation: observation.into(),
             turn: field(row, "turn").into(),
-            tool_kind: if state == "working" && matches!(kind, "local" | "network") {
-                kind
-            } else {
-                ""
-            }
-            .into(),
+            tool_kind: if tool_visible { kind } else { "" }.into(),
             age: age(row, "age"),
             state_age: age(row, "state_age"),
             subagent: row.get("subagent").and_then(Value::as_bool) == Some(true),
@@ -815,6 +813,21 @@ mod tests {
         child.observation = "running_tool".into();
         merge_subagent(&mut hooked, &child);
         assert_eq!(hooked.state, "stopped");
+    }
+
+    #[test]
+    fn combined_attention_requires_an_explicit_running_local_tool() {
+        let mut rows = serde_json::json!({"session_states": [{
+            "source": "codex", "session": "demo", "state": "attention",
+            "tool_kind": "local", "observation": "running_tool"
+        }]});
+        let kind = |value: &Value| parse(value).unwrap().rows.remove(0).tool_kind;
+        assert_eq!(kind(&rows), "local");
+        rows["session_states"][0]["observation"] = "recent_tool".into();
+        assert!(kind(&rows).is_empty());
+        rows["session_states"][0]["observation"] = "running_tool".into();
+        rows["session_states"][0]["tool_kind"] = "network".into();
+        assert!(kind(&rows).is_empty());
     }
 
     #[test]

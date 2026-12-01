@@ -160,6 +160,31 @@ class CodexActivityTest(unittest.TestCase):
         self.assertEqual((result["observation"], result["tool_kind"]), ("recent_tool", None))
         self.assertEqual(session.display(12.6, True, None)["state"], "waiting")
 
+    def test_blocked_call_is_not_a_concurrent_local_tool(self):
+        session = Session(turn="turn", updated=10)
+        session.accept("tool_start", "exec_command", "blocked")
+        session.accept("attention", "exec_command", "blocked")
+        self.assertIsNone(session.display(10, True, None)["tool_kind"])
+        session.accept("tool_start", "exec_command", "independent")
+        session.accept("tool_start", "web_search", "web")
+        self.assertEqual(session.display(10, True, None)["tool_kind"], "local")
+        session.accept("tool_end", "exec_command", "independent")
+        self.assertIsNone(session.display(10, True, None)["tool_kind"])
+
+    def test_input_can_overlap_same_turn_history_and_lose_a_local_post_hook(self):
+        session = Session(turn="turn", updated=10)
+        session.accept("attention", "functions.request_user_input", "question")
+        history = dict(turn="other", state="working", observation="running_tool", tool_kind="local")
+        self.assertIsNone(session.display(10, True, history)["tool_kind"])
+        history["turn"] = "turn"
+        self.assertEqual(session.display(10, True, history)["tool_kind"], "local")
+        session.accept("tool_start", "exec_command", "forge")
+        history.update(observation="recent_tool", finished_calls={"forge": 11})
+        row = session.display(11, True, history)
+        self.assertEqual((row["state"], row["tool_kind"]), ("attention", None))
+        self.assertNotIn(("call", "forge"), session.calls)
+        self.assertIn(("call", "question"), session.prompts)
+
     def test_only_recognised_remote_interfaces_are_network(self):
         for name in ("mcp__codex_apps__gmail_search_emails", "mcp__codex_apps__google_drive_get_document",
                      "mcp__github__search_issues", "mcp__codex_apps__slack__search_messages"):
