@@ -195,6 +195,10 @@ fn run_live_inner(
             };
             let selected = skins.get(id).copied().unwrap_or(0);
             let command = match input {
+                Input::Hover(point) => {
+                    walker.avatar.hover(point);
+                    continue;
+                }
                 Input::Quit => HIDE_SESSION,
                 Input::Down(x, y) => {
                     walker.drag = Some((x, y));
@@ -340,7 +344,6 @@ fn run_live_inner(
             }
             let selected = skins.get(id).copied().unwrap_or(0);
             let avatar::Presented { at, visual } = walker.avatar.render(
-                &platform,
                 &mut row.motion,
                 Scene {
                     packs: &packs,
@@ -349,7 +352,6 @@ fn run_live_inner(
                     bounds,
                     reduce,
                     drag: walker.drag,
-                    dt,
                 },
                 &mut trace,
             )?;

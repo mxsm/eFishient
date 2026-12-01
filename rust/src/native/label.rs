@@ -1,70 +1,94 @@
 use std::cell::RefCell;
+
+use image::{GenericImageView, RgbaImage, imageops};
 use windows::{
     Win32::{
-        Foundation::RECT,
+        Foundation::{E_FAIL, RECT},
         Graphics::{
             Direct2D::{Common::*, *},
             DirectWrite::*,
             Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
         },
     },
-    core::{BOOL, Result, w},
+    core::{BOOL, Error, Result, w},
 };
 use windows_numerics::Vector2;
 
-use super::surface::{Dib, TITLE_HEIGHT, WIDTH};
+use super::surface::{Dib, WIDTH};
+use crate::pack::premultiply_bgra;
 
+pub(super) const TITLE_HEIGHT: i32 = 38;
+const TEXT_TOP: i32 = 13;
+const INSET: i32 = 12;
 const MAX_TEXT_WIDTH: i32 = 204;
-const PADDING: f32 = 12.0;
-const SCROLL_SPEED: f64 = 36.0;
-const END_PAUSE: f64 = 1.2;
+const MAX_WIDTH: i32 = MAX_TEXT_WIDTH + INSET * 2;
+const CAP: i32 = 15;
+const HALF_LOOP: i32 = 11;
+const MIN_WIDTH: i32 = 2 * (CAP + HALF_LOOP);
 
 pub(super) struct Label {
     pub bgra: Vec<u8>,
-    pub height: i32,
-    layout: IDWriteTextLayout,
-    text_width: i32,
-    left_padding: f32,
-    elapsed: f64,
-    offset: i32,
+    pub bounds: RECT,
+    pub truncated: bool,
 }
 
-impl Label {
-    pub(super) fn scroll(&mut self, painter: &TitlePainter, dt: f64, reduce: bool) -> Result<bool> {
-        let overflow = self.text_width - MAX_TEXT_WIDTH;
-        if overflow <= 0 {
-            return Ok(false);
-        }
-        let leg = END_PAUSE + f64::from(overflow) / SCROLL_SPEED;
-        let cycle = 2.0 * leg;
-        self.elapsed = if reduce {
-            0.0
-        } else {
-            (self.elapsed + dt) % cycle
-        };
-        let travel = if self.elapsed < leg {
-            self.elapsed - END_PAUSE
-        } else {
-            cycle - self.elapsed
-        };
-        let offset = (travel * SCROLL_SPEED)
-            .round()
-            .clamp(0.0, f64::from(overflow)) as i32;
-        if offset == self.offset {
-            return Ok(false);
-        }
-        self.offset = offset;
-        painter.paint(self)?;
-        Ok(true)
+// Only the two spans of plain enamel stretch. The brass loop and both rivets
+// keep their original proportions even at the minimum width.
+fn slice_edges(width: i32) -> [i32; 6] {
+    let middle = width / 2;
+    [
+        0,
+        CAP,
+        middle - HALF_LOOP,
+        middle + HALF_LOOP,
+        width - CAP,
+        width,
+    ]
+}
+
+fn artwork(target: &ID2D1DCRenderTarget) -> Result<ID2D1Bitmap> {
+    let png = include_bytes!("../../../assets/design/walklight-visor-nameplate.png");
+    let mut master = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+        .map_err(|e| Error::new(E_FAIL, e.to_string()))?
+        .into_rgba8();
+    premultiply_bgra(master.as_mut());
+
+    // Prefilter the five crops from the design master once, at desktop resolution.
+    let source = [54, 236, 954, 1218, 1932, 2116];
+    let mut strip = RgbaImage::new(MAX_WIDTH as u32, TITLE_HEIGHT as u32);
+    for (src, dst) in source.windows(2).zip(slice_edges(MAX_WIDTH).windows(2)) {
+        let crop = master.view(src[0], 106, src[1] - src[0], 464);
+        let patch = imageops::resize(
+            &*crop,
+            (dst[1] - dst[0]) as u32,
+            TITLE_HEIGHT as u32,
+            imageops::FilterType::Triangle,
+        );
+        imageops::replace(&mut strip, &patch, i64::from(dst[0]), 0);
+    }
+    unsafe {
+        target.CreateBitmap(
+            D2D_SIZE_U {
+                width: strip.width(),
+                height: strip.height(),
+            },
+            Some(strip.as_ptr().cast()),
+            strip.width() * 4,
+            &D2D1_BITMAP_PROPERTIES {
+                pixelFormat: target.GetPixelFormat(),
+                dpiX: 96.0,
+                dpiY: 96.0,
+            },
+        )
     }
 }
 
 pub(super) struct TitlePainter {
     write: IDWriteFactory,
     format: IDWriteTextFormat,
+    ellipsis: IDWriteInlineObject,
     target: ID2D1DCRenderTarget,
-    outline: ID2D1SolidColorBrush,
-    paper: ID2D1SolidColorBrush,
+    plate: ID2D1Bitmap,
     ink: ID2D1SolidColorBrush,
     // The fixed-size software canvas is shared by every avatar on the UI thread.
     dib: RefCell<Dib>,
@@ -96,6 +120,7 @@ impl TitlePainter {
             )?;
             format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
             format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
+            let ellipsis = write.CreateEllipsisTrimmingSign(&format)?;
             let dib = Dib::new(TITLE_HEIGHT)?;
             let factory: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
             let target = factory.CreateDCRenderTarget(&D2D1_RENDER_TARGET_PROPERTIES {
@@ -118,21 +143,22 @@ impl TitlePainter {
                 },
             )?;
             target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-            let color = |r: u8, g: u8, b: u8| D2D1_COLOR_F {
-                r: f32::from(r) / 255.0,
-                g: f32::from(g) / 255.0,
-                b: f32::from(b) / 255.0,
-                a: 1.0,
-            };
-            let outline = target.CreateSolidColorBrush(&color(139, 115, 91), None)?;
-            let paper = target.CreateSolidColorBrush(&color(255, 246, 222), None)?;
-            let ink = target.CreateSolidColorBrush(&color(57, 44, 49), None)?;
+            let plate = artwork(&target)?;
+            let ink = target.CreateSolidColorBrush(
+                &D2D1_COLOR_F {
+                    r: 251.0 / 255.0,
+                    g: 223.0 / 255.0,
+                    b: 173.0 / 255.0,
+                    a: 1.0,
+                },
+                None,
+            )?;
             Ok(Self {
                 write,
                 format,
+                ellipsis,
                 target,
-                outline,
-                paper,
+                plate,
                 ink,
                 dib: RefCell::new(dib),
             })
@@ -142,88 +168,79 @@ impl TitlePainter {
     pub(super) fn render(&self, title: &str) -> Result<Label> {
         let line: Vec<u16> = title
             .split([
-                '\r', '\n', '\u{000b}', '\u{000c}', '\u{0085}', '\u{2028}', '\u{2029}',
+                '\r', '\n', '\t', '\u{000b}', '\u{000c}', '\u{0085}', '\u{2028}', '\u{2029}',
             ])
             .filter(|part| !part.is_empty())
             .collect::<Vec<_>>()
             .join(" ")
             .encode_utf16()
             .collect();
-        let mut metrics = DWRITE_TEXT_METRICS::default();
-        let (layout, overhang) = unsafe {
+        unsafe {
             let layout = self.write.CreateTextLayout(
                 &line,
                 &self.format,
                 MAX_TEXT_WIDTH as f32,
-                TITLE_HEIGHT as f32,
+                (TITLE_HEIGHT - TEXT_TOP) as f32,
             )?;
+            let mut metrics = DWRITE_TEXT_METRICS::default();
             layout.GetMetrics(&mut metrics)?;
-            let overhang = layout.GetOverhangMetrics()?;
-            (layout, overhang)
-        };
-        // Include ink beyond the advance width and a pixel for glyph hinting.
-        let left_padding = overhang.left.max(0.0).ceil() + 1.0;
-        let right = metrics
-            .width
-            .max(metrics.layoutWidth + overhang.right)
-            .ceil()
-            + 1.0;
-        let mut label = Label {
-            bgra: vec![0; (WIDTH * TITLE_HEIGHT * 4) as usize],
-            height: TITLE_HEIGHT,
-            layout,
-            text_width: (left_padding + right) as i32,
-            left_padding,
-            elapsed: 0.0,
-            offset: 0,
-        };
-        self.paint(&mut label)?;
-        Ok(label)
-    }
-
-    fn paint(&self, label: &mut Label) -> Result<()> {
-        let height = label.height as f32;
-        let width = label.text_width.min(MAX_TEXT_WIDTH);
-        let left = ((WIDTH - width) / 2) as f32;
-        let right = left + width as f32;
-        let capsule = |inset| D2D1_ROUNDED_RECT {
-            rect: D2D_RECT_F {
-                left: left - PADDING + inset,
-                top: 0.5 + inset,
-                right: right + PADDING - inset,
-                bottom: height - 0.5 - inset,
-            },
-            radiusX: (height - 1.0) * 0.5 - inset,
-            radiusY: (height - 1.0) * 0.5 - inset,
-        };
-        let clip = D2D_RECT_F {
-            left,
-            top: 1.0,
-            right,
-            bottom: height - 1.0,
-        };
-        unsafe {
+            let truncated = metrics.width > MAX_TEXT_WIDTH as f32;
+            let width =
+                (metrics.width.ceil().min(MAX_TEXT_WIDTH as f32) as i32 + 2 * INSET).max(MIN_WIDTH);
+            let left = WIDTH / 2 - width / 2;
+            let bounds = RECT {
+                left,
+                top: 0,
+                right: left + width,
+                bottom: TITLE_HEIGHT,
+            };
+            layout.SetMaxWidth((width - 2 * INSET) as f32)?;
+            if truncated {
+                layout.SetTrimming(
+                    &DWRITE_TRIMMING {
+                        granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+                        ..Default::default()
+                    },
+                    &self.ellipsis,
+                )?;
+            } else {
+                layout.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
+            }
             self.target.BeginDraw();
             self.target.Clear(None);
+            let span = |x1: i32, x2: i32| D2D_RECT_F {
+                left: x1 as f32,
+                top: 0.0,
+                right: x2 as f32,
+                bottom: TITLE_HEIGHT as f32,
+            };
+            for (src, dst) in slice_edges(MAX_WIDTH)
+                .windows(2)
+                .zip(slice_edges(width).windows(2))
+            {
+                if dst[0] < dst[1] {
+                    self.target.DrawBitmap(
+                        &self.plate,
+                        Some(&span(left + dst[0], left + dst[1])),
+                        1.0,
+                        D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                        Some(&span(src[0], src[1])),
+                    );
+                }
+            }
+            let origin = Vector2 {
+                X: (left + INSET) as f32,
+                Y: TEXT_TOP as f32,
+            };
             self.target
-                .FillRoundedRectangle(&capsule(0.0), &self.outline);
-            self.target.FillRoundedRectangle(&capsule(1.0), &self.paper);
-            self.target
-                .PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_ALIASED);
-            self.target.DrawTextLayout(
-                Vector2 {
-                    X: left + label.left_padding - label.offset as f32,
-                    Y: 0.0,
-                },
-                &label.layout,
-                &self.ink,
-                D2D1_DRAW_TEXT_OPTIONS_NONE,
-            );
-            self.target.PopAxisAlignedClip();
+                .DrawTextLayout(origin, &layout, &self.ink, D2D1_DRAW_TEXT_OPTIONS_CLIP);
             self.target.EndDraw(None, None)?;
+            Ok(Label {
+                bgra: self.dib.borrow_mut().pixels().to_vec(),
+                bounds,
+                truncated,
+            })
         }
-        label.bgra.copy_from_slice(self.dib.borrow_mut().pixels());
-        Ok(())
     }
 }
 
@@ -232,31 +249,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn native_label_fits_short_titles_on_one_line() {
+    fn plate_fits_short_titles_and_preserves_its_hardware() {
         let painter = TitlePainter::new().unwrap();
         let render = |text: &str| painter.render(text).unwrap();
-        let width = |label: &Label| {
-            let row = (WIDTH * (TITLE_HEIGHT / 2) * 4) as usize;
-            label.bgra[row..row + WIDTH as usize * 4]
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .filter(|pixel| pixel[3] != 0)
-                .count()
-        };
-        let mut short = render("校对");
-        let mixed = render("校对标题 · Codex");
-        assert!(width(&short) < width(&mixed));
-        assert!(!short.scroll(&painter, 10.0, false).unwrap());
+        let short = render("核对");
+        let mixed = render("核对标题 · Codex");
+        let narrow = render("I");
+        assert!(!short.truncated && !mixed.truncated && !narrow.truncated);
+        assert_eq!(short.bounds.right - short.bounds.left, 58);
+        assert_eq!(narrow.bounds.right - narrow.bounds.left, MIN_WIDTH);
+        assert!(short.bounds.left > mixed.bounds.left);
         assert_eq!(render("A\r\nB").bgra, render("A B").bgra);
         assert_ne!(render("A&B").bgra, render("AB").bgra);
+        let long = render(&"测".repeat(13));
+        let row = |label: &Label, x: i32, y: i32, width: i32| {
+            let i = ((y * WIDTH + x) * 4) as usize;
+            label.bgra[i..i + width as usize * 4].to_vec()
+        };
+        for y in 0..TEXT_TOP {
+            assert_eq!(
+                row(&short, WIDTH / 2 - HALF_LOOP, y, 2 * HALF_LOOP),
+                row(&long, WIDTH / 2 - HALF_LOOP, y, 2 * HALF_LOOP)
+            );
+        }
+        for y in 0..TITLE_HEIGHT {
+            assert_eq!(
+                row(&short, short.bounds.left, y, INSET),
+                row(&long, long.bounds.left, y, INSET)
+            );
+            assert_eq!(
+                row(&short, short.bounds.right - INSET, y, INSET),
+                row(&long, long.bounds.right - INSET, y, INSET)
+            );
+        }
         assert!(
             mixed
                 .bgra
                 .as_chunks::<4>()
                 .0
-                .iter()
-                .any(|p| p[3] == 255 && p[0] < 80 && p[1] < 80 && p[2] < 80)
+                .contains(&[173, 223, 251, 255])
         );
         assert!(
             mixed
@@ -264,65 +295,28 @@ mod tests {
                 .as_chunks::<4>()
                 .0
                 .iter()
-                .all(|p| p[..3].iter().all(|&v| v <= p[3]))
+                .all(|p| p[..3].iter().all(|&c| c <= p[3]))
         );
     }
 
     #[test]
-    fn native_label_reveals_the_end_of_a_long_title_and_returns_to_the_start() {
+    fn ellipsis_uses_glyph_width_and_keeps_the_same_visible_prefix() {
         let painter = TitlePainter::new().unwrap();
-        let prefix = "编写设计任务 Tab 测试 · 排查 Rust 桌面角色标题的显示效果 ";
-        let mut label = painter.render(&format!("{prefix}最终结果")).unwrap();
-        let mut other = painter.render(&format!("{prefix}重新打包")).unwrap();
-        let initial = label.bgra.clone();
-        assert_eq!(initial, other.bgra);
-
-        let overflow = label.text_width - MAX_TEXT_WIDTH;
-        assert!(overflow > 0);
-        let travel = f64::from(overflow) / SCROLL_SPEED;
-        assert!(!label.scroll(&painter, END_PAUSE / 2.0, false).unwrap());
-        assert!(
-            label
-                .scroll(&painter, (END_PAUSE + travel) / 2.0, false)
-                .unwrap()
+        let render = |text: &str| painter.render(text).unwrap();
+        let exact = render(&"测".repeat(12));
+        let overflow = render(&"测".repeat(13));
+        assert_eq!(exact.bounds, overflow.bounds);
+        assert_eq!(overflow.bounds.right - overflow.bounds.left, MAX_WIDTH);
+        assert!(!exact.truncated && overflow.truncated);
+        assert_ne!(exact.bgra, overflow.bgra);
+        assert_eq!(overflow.bgra, render(&format!("{}…", "测".repeat(11))).bgra);
+        let long = render("编写设计任务 Tab 测试用例并验证边界条件");
+        assert!(long.truncated);
+        assert_eq!(
+            long.bgra,
+            render("编写设计任务 Tab 测试用例有另一个结尾").bgra
         );
-        assert!(0 < label.offset && label.offset < overflow);
-        assert_ne!(initial, label.bgra);
-        assert!(
-            label
-                .scroll(&painter, (travel + END_PAUSE) / 2.0, false)
-                .unwrap()
-        );
-        assert_eq!(label.offset, overflow);
-        assert!(!label.scroll(&painter, END_PAUSE / 4.0, false).unwrap());
-
-        let other_travel = f64::from(other.text_width - MAX_TEXT_WIDTH) / SCROLL_SPEED;
-        assert!(
-            other
-                .scroll(&painter, END_PAUSE + other_travel, false)
-                .unwrap()
-        );
-        assert_ne!(label.bgra, other.bgra);
-        assert!(
-            initial
-                .chunks_exact(4)
-                .zip(label.bgra.chunks_exact(4))
-                .all(|(a, b)| a[3] == b[3])
-        );
-
-        assert!(
-            label
-                .scroll(&painter, END_PAUSE / 4.0 + travel / 2.0, false)
-                .unwrap()
-        );
-        assert!(0 < label.offset && label.offset < overflow);
-        assert!(
-            label
-                .scroll(&painter, travel / 2.0 + END_PAUSE / 2.0, false)
-                .unwrap()
-        );
-        assert_eq!(label.bgra, initial);
-        assert!(other.scroll(&painter, 0.0, true).unwrap());
-        assert_eq!(other.bgra, initial);
+        assert!(!render("iiiiiiiiiiiiiiiiiiii").truncated);
+        assert!(render("WWWWWWWWWWWWWWWWWWWW").truncated);
     }
 }

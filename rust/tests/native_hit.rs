@@ -182,17 +182,18 @@ fn probe(name: &str, scenario: &Path, trace: &Path) -> Result<(), Box<dyn std::e
                         y: r.top + y,
                     })
                 };
-                // Title center and waiting-pose torso are solid for all walklight waiting frames.
+                // The open brass loop passes clicks through, even within the plaque's bounds.
                 let middle = (r.right - r.left) / 2;
                 let torso = (r.bottom - r.top) * 3 / 5;
-                let (corner, margin, title, body) = (
+                let (corner, margin, loop_hole, title, body) = (
                     hit(1, 1),
                     hit(6, torso),
-                    hit(middle, 12),
+                    hit(middle, 7),
+                    hit(middle, 25),
                     hit(middle, torso),
                 );
                 last = format!(
-                    "origin=({},{}), witness={:?}/{}, pet={:?}/{}, corner={corner:?}, margin={margin:?}, title={title:?}, body={body:?}",
+                    "origin=({},{}), witness={:?}/{}, pet={:?}/{}, corner={corner:?}, margin={margin:?}, loop_hole={loop_hole:?}, title={title:?}, body={body:?}",
                     r.left,
                     r.top,
                     witness.0,
@@ -200,7 +201,7 @@ fn probe(name: &str, scenario: &Path, trace: &Path) -> Result<(), Box<dyn std::e
                     pet,
                     child.0.dwProcessId
                 );
-                if witness.0 == corner && witness.0 == margin && pet == title && pet == body {
+                if [corner, margin, loop_hole] == [witness.0; 3] && pet == title && pet == body {
                     assert_ne!(window_pid(corner), window_pid(body));
                     println!("{last}");
                     return Ok(());
