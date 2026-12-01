@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>eFishient · 动画包换肤样机</title>
+<style>
+:root{color-scheme:light;--ink:#283846;--paper:#f5f2e8;--line:#c6c5b6;--active:#325f59;--mute:#52615d}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.52 "Segoe UI","Microsoft YaHei UI",sans-serif}main{max-width:870px;margin:32px auto;padding:0 20px}h1{font-size:clamp(26px,4vw,36px);margin:0;color:#233942}p{margin:6px 0 15px;color:var(--mute)}.demo{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fffdf4}.stage{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px 16px;background:#e7ebdb;border-right:1px solid var(--line);min-width:0}.title{font-weight:700;max-width:100%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}.stage canvas{width:168px;max-width:100%;height:auto}.meta{font:13px Consolas,monospace;color:#40554f}.controls{padding:18px}.label,legend{font-size:14px;font-weight:650}label,output{display:block}.controls select{width:100%;margin:4px 0 13px}select,button,.pick{font:inherit;font-size:14px;min-height:35px;border-radius:6px;border:1px solid #aab1a0;background:#fffdf4;color:var(--ink);padding:5px 8px;cursor:pointer}button[aria-pressed=true],.main{background:var(--active);border-color:var(--active);color:#fff}fieldset{border:0;padding:0;margin:0}.states,.tools{display:flex;gap:5px;flex-wrap:wrap;margin:5px 0 10px}.timeline{display:flex;gap:8px;align-items:center;margin:8px 0 15px}.timeline input{flex:1;min-width:40px;accent-color:var(--active)}output{min-width:44px;font:13px Consolas,monospace}details{margin-top:13px;border-top:1px solid var(--line);padding-top:12px}summary{cursor:pointer;font-weight:600}details p,.help{font-size:14px}a{color:#28625b}.pick{display:inline-block;position:relative}.pick input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}.pick:focus-within,:focus-visible{outline:3px solid #9c6b2a;outline-offset:2px}#message{margin:6px 0;font-size:13px;min-height:20px}.links{display:flex;gap:12px;flex-wrap:wrap}@media(max-width:615px){main{margin:15px auto;padding:0 12px}.demo{grid-template-columns:1fr}.stage{border-right:0;border-bottom:1px solid var(--line);padding:9px 12px}.stage canvas{width:142px}.controls{padding:12px}}
+</style></head><body><main><h1>同一个会话，换一套动作</h1><p>播放时切换动画包，或先暂停并拖动进度。角色外形会变，会话、状态和动作进度继续沿用。</p>
+<section class="demo" aria-label="离线换肤预览"><div class="stage"><span class="title" title="整理迁移笔记">整理迁移笔记</span><canvas id="actor" width="112" height="112" role="img" aria-label="当前模拟会话角色"></canvas><span class="meta">session · demo-01</span></div>
+<div class="controls"><label class="label">动画包<select id="skin"></select></label><fieldset><legend>模拟会话事件</legend><div id="states" class="states"></div></fieldset>
+<div class="timeline"><input id="progress" aria-label="当前动作进度" type="range" min="0" max="1000" value="0"><output for="progress" id="percent">0%</output></div><div class="tools"><button type="button" id="play" class="main">暂停</button><button type="button" id="again">重播当前状态</button></div><div id="readout" class="meta" aria-label="状态和当前包的动作标识"></div><p id="message" aria-live="polite"></p></div></section>
+<details><summary>查看或导入动画包</summary><p>样机演示 v1 草案中的规则格子 PNG 子集。每个包用自己的 clip ID 描述两维图集。内置演示把两份 JSON 的快照写入页面，以便直接双击打开；编辑独立 JSON 后，可和它引用的 PNG 一起选入。此处所有事件来自页面按钮。</p>
+<p class="links"><a href="../../../assets/samples/walklight.json">走走灯 JSON</a><a id="atlas-walklight" href="../../../assets/samples/walklight.png">走走灯图集</a><a href="../../../assets/packs/brasswing.json">铜翼萤火 JSON</a><a id="atlas-brasswing" href="../../../assets/packs/brasswing.png">铜翼萤火图集</a></p>
+<label class="pick">选择一份 JSON 和一张 PNG<input id="files" type="file" multiple accept=".json,.png" aria-label="导入一个 JSON 和一个 PNG"></label></details>
+</main><script type="application/json" id="embedded">[{"schemaVersion":1,"id":"walklight","name":"走走灯","atlas":"walklight.png","frameSize":[112,112],"columns":12,"slots":{"working":"step","waiting":"ponder","attention":"wave","stopped":"sit","offline":"dim","tool.local":"forge","tool.network":"ping","lifecycle.deleted":"bloom"},"clips":{"step":{"frames":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35],"fps":30,"loop":true},"ponder":{"frames":[36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71],"fps":15,"loop":true},"wave":{"frames":[72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107],"fps":24,"loop":true},"sit":{"frames":[108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,139,140,141,142,143],"fps":20,"loop":false},"dim":{"frames":[144,145,146,147,148,149,150,151,152,153,154,155,156,157,158,159,160,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,177,178,179],"fps":12,"loop":true},"forge":{"frames":[180,181,182,183,184,185,186,187,188,189,190,191,192,193,194,195,196,197,198,199,200,201,202,203,204,205,206,207,208,209,210,211,212,213,214,215],"fps":24,"loop":true},"ping":{"frames":[216,217,218,219,220,221,222,223,224,225,226,227,228,229,230,231,232,233,234,235,236,237,238,239,240,241,242,243,244,245,246,247,248,249,250,251],"fps":24,"loop":true},"bloom":{"frames":[252,253,254,255,256,257,258,259,260,261,262,263,264,265,266,267,268,269,270,271,272,273,274,275,276,277,278],"fps":30,"loop":false}}},{"schemaVersion":1,"id":"brasswing","name":"铜翼萤火","atlas":"brasswing.png","frameSize":[112,112],"columns":12,"slots":{"working":"hover","waiting":"sway","attention":"flare","stopped":"nest","offline":"sleep","tool.local":"mend","tool.network":"signal","lifecycle.deleted":"scatter"},"clips":{"hover":{"frames":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35],"fps":30,"loop":true},"sway":{"frames":[36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71],"fps":15,"loop":true},"flare":{"frames":[72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107],"fps":24,"loop":true},"nest":{"frames":[108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,139,140,141,142,143],"fps":20,"loop":false},"sleep":{"frames":[144,145,146,147,148,149,150,151,152,153,154,155,156,157,158,159,160,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,177,178,179],"fps":12,"loop":true},"mend":{"frames":[180,181,182,183,184,185,186,187,188,189,190,191,192,193,194,195,196,197,198,199,200,201,202,203,204,205,206,207,208,209,210,211,212,213,214,215],"fps":24,"loop":true},"signal":{"frames":[216,217,218,219,220,221,222,223,224,225,226,227,228,229,230,231,232,233,234,235,236,237,238,239,240,241,242,243,244,245,246,247,248,249,250,251],"fps":24,"loop":true},"scatter":{"frames":[252,253,254,255,256,257,258,259,260,261,262,263,264,265,266,267,268,269,270,271,272,273,274,275,276,277,278],"fps":30,"loop":false}}}]</script><script>
+(()=>{"use strict";
+const el=id=>document.getElementById(id), ctx=el("actor").getContext("2d"),select=el("skin"),range=el("progress");
+const slots={working:"执行",waiting:"思考",attention:"等确认",stopped:"已结束",offline:"离线","tool.local":"本地工具","tool.network":"网络工具","lifecycle.deleted":"永久删除"};
+const packs=new Map(),images=new Map(),urls=new Map(),motion=matchMedia("(prefers-reduced-motion: reduce)");
+let current=null,slot="waiting",elapsed=0,period=2400,looping=true,finished=false,paused=motion.matches,last=null,raf=0,token=0;
+function validate(p,img){
+ if(!p||p.schemaVersion!==1||typeof p.id!=="string"||!p.id||typeof p.name!=="string"||!p.name)throw Error("需要 v1 包标识与名称");
+ if(typeof p.atlas!=="string"||!/^[-\w.]+\.png$/i.test(p.atlas))throw Error("图集名称须为相邻的 PNG 文件");
+ if(!Array.isArray(p.frameSize)||p.frameSize.length!==2||!p.frameSize.every(v=>Number.isInteger(v)&&v>0&&v<=2048)||!Number.isInteger(p.columns)||p.columns<1)throw Error("格子尺寸或列数无效");
+ const [w,h]=p.frameSize,rows=Math.floor(img.naturalHeight/h);if(img.naturalWidth!==w*p.columns||img.naturalHeight%h!==0)throw Error("图集尺寸与格子不符");
+ if(!p.slots||!p.clips)throw Error("缺少状态或动作映射");
+ for(const s of ["working","waiting","attention","stopped","offline"])if(!Object.hasOwn(p.slots,s))throw Error("缺少状态 "+s);
+ for(const [id,c] of Object.entries(p.clips))if(!c||!Array.isArray(c.frames)||!c.frames.length||!c.frames.every(n=>Number.isInteger(n)&&n>=0&&n<rows*p.columns)||!Number.isFinite(c.fps)||c.fps<=0||c.fps>240||typeof c.loop!=="boolean")throw Error("动作 "+id+" 的参数或格子无效");
+ for(const [s,id] of Object.entries(p.slots))if(typeof id!=="string"||!Object.hasOwn(p.clips,id))throw Error("状态 "+s+" 引用了未知动作");
+ if(p.clips[p.slots["lifecycle.deleted"]]?.loop)throw Error("删除退场需要单次播放");
+ return p;
+}
+function load(src){return new Promise((ok,fail)=>{const im=new Image();im.onload=()=>ok(im);im.onerror=()=>fail(Error("无法读取 PNG 图集"));im.src=src;});}
+function install(p,img,url){
+ const oldUrl=urls.get(p.id);if(oldUrl&&oldUrl!==url)URL.revokeObjectURL(oldUrl);
+ packs.set(p.id,p);images.set(p.id,img);if(url)urls.set(p.id,url);else urls.delete(p.id);
+ let opt=Array.from(select.options).find(o=>o.value===p.id);if(!opt){opt=document.createElement("option");opt.value=p.id;select.append(opt);}opt.textContent=p.name;
+}
+function selectPack(id){current=packs.get(id);select.value=id;draw();}
+function clipId(){return current.slots[slot]??(slot.startsWith("tool.")?current.slots.working:null);}
+function clip(){const id=clipId();return id===null?null:current.clips[id];}
+function phase(){return looping ? ((elapsed%period)+period)%period/period : Math.min(1,elapsed/period);}
+function draw(){
+ if(!current)return;
+ const c=clip(),u=phase();
+ const [w,h]=current.frameSize,cv=el("actor");ctx.clearRect(0,0,cv.width,cv.height);
+ const k=Math.min(cv.width/w,cv.height/h), dw=w*k,dh=h*k;
+ if(c){const f=c.frames[Math.min(c.frames.length-1,Math.floor(u*c.frames.length))];ctx.drawImage(images.get(current.id),f%current.columns*w,Math.floor(f/current.columns)*h,w,h,(cv.width-dw)/2,cv.height-dh,dw,dh);}
+ range.value=Math.round(u*1000);el("percent").textContent=Math.round(u*100)+"%";
+ el("readout").textContent=slot+" → "+(clipId()??"直接退场");el("play").textContent=paused?"播放":"暂停";
+}
+function tick(t){raf=0;if(paused||document.hidden||!current)return;if(last!==null)elapsed+=Math.max(0,t-last);last=t;draw();
+ if(!looping&&elapsed>=period){paused=true;finished=true;draw();return;}raf=requestAnimationFrame(tick);}
+function schedule(){cancelAnimationFrame(raf);raf=0;last=null;if(!paused&&!document.hidden)raf=requestAnimationFrame(tick);}
+function setSlot(name,replay){if(!current)return;if(slot===name&&!replay)return;if(finished)paused=motion.matches;finished=false;slot=name;const c=clip();period=c?1000*c.frames.length/c.fps:1;looping=c?.loop??false;elapsed=0;
+ for(const b of el("states").children)b.setAttribute("aria-pressed",String(b.dataset.slot===slot));draw();schedule();}
+for(const [id,label] of Object.entries(slots)){const b=document.createElement("button");b.type="button";b.dataset.slot=id;b.textContent=label;b.onclick=()=>setSlot(id,false);el("states").append(b);}
+select.onchange=()=>{if(packs.has(select.value))selectPack(select.value);};
+range.oninput=()=>{if(!current)return;paused=true;finished=false;elapsed=period*Number(range.value)/1000;if(looping&&Number(range.value)===1000)elapsed=period-.00001;draw();schedule();};
+el("play").onclick=()=>{if(!current)return;finished=false;if(paused&&phase()>=1)elapsed=0;paused=!paused;draw();schedule();};
+el("again").onclick=()=>{if(!current)return;paused=motion.matches;setSlot(slot,true);};
+document.addEventListener("visibilitychange",schedule);motion.addEventListener("change",()=>{if(motion.matches){paused=true;draw();schedule();}});
+el("files").onchange=async e=>{const chosen=Array.from(e.target.files),id=++token;let url;try{
+ const json=chosen.filter(f=>/\.json$/i.test(f.name)),png=chosen.filter(f=>/\.png$/i.test(f.name));if(chosen.length!==2||json.length!==1||png.length!==1)throw Error("请同时选一份 JSON 和一张 PNG");
+ const p=JSON.parse(await json[0].text());if(p.atlas!==png[0].name)throw Error("选择的 PNG 文件名与 atlas 不符");url=URL.createObjectURL(png[0]);const image=await load(url);validate(p,image);if(id!==token)return;
+ install(p,image,url);url=null;selectPack(p.id);el("message").textContent="已载入 "+p.name;
+ }catch(err){if(id===token)el("message").textContent=err.message;}finally{if(url)URL.revokeObjectURL(url);e.target.value="";}};
+(async()=>{try{const defs=JSON.parse(el("embedded").textContent);const imgs=await Promise.all(defs.map(p=>load(el("atlas-"+p.id).href)));defs.forEach((p,i)=>install(validate(p,imgs[i]),imgs[i],null));selectPack(defs[0].id);setSlot(slot,true);}catch(err){el("message").textContent=err.message;}})();
+})();</script></body></html>

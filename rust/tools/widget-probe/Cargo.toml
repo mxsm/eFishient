@@ -1,0 +1,12 @@
+[package]
+name = "efishient-widget-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+windows-core = "0.62"
+windows = { version = "0.62", features = ["Foundation", "Win32_System_Com"] }
+
+[build-dependencies]
+windows-bindgen = "0.66"

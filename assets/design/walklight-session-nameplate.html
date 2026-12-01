@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>灯罩路牌 · 走走灯会话名牌设计</title>
+<link rel="icon" href="../icons/tray.png" type="image/png">
+<style>
+  :root {
+    color-scheme: dark;
+    --enamel: #2a3d6a;
+    --brass: #ca954d;
+    --cream: #fbdfad;
+    --text: #eee9df;
+    --muted: #a9b0bc;
+    --seam: #3a4454;
+    --sans: "Noto Sans SC", "Microsoft YaHei UI", sans-serif;
+    --mono: "IBM Plex Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: #10151e;
+    color: var(--text);
+    font-family: var(--sans);
+  }
+  #board, .controls { width: min(100%, 1140px); margin: 0 auto; }
+  #board { padding: 30px 38px 22px; background: #151c28; }
+  .masthead {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px 24px;
+    margin-bottom: 22px;
+  }
+  .project { margin: 0 0 3px; font: 600 15px/1.2 var(--mono); color: #e2b978; }
+  h1 { margin: 0; font-size: clamp(27px, 3.3vw, 39px); font-weight: 650; letter-spacing: .025em; }
+  .rule { margin: 0 0 4px; font-size: 15px; color: #c8cbd2; }
+  .studies { display: grid; grid-template-columns: 1.18fr 1fr; gap: 14px; }
+  .scene, .detail { position: relative; overflow: hidden; border-radius: 9px; }
+  .scene {
+    isolation: isolate;
+    display: grid;
+    place-items: center;
+    border: 1px solid #414d61;
+  }
+  .dark-scene {
+    grid-row: span 2;
+    min-height: 468px;
+    background: radial-gradient(ellipse at 47% 53%, #283245 0, #1d2635 53%, #19222f 100%);
+  }
+  .light-scene {
+    height: 256px;
+    background: linear-gradient(115deg, #e6e8e7, #d8dfe1);
+    border-color: #aab7c1;
+    color: #354252;
+  }
+  .scene-caption, .scene-scale { position: absolute; z-index: 1; top: 14px; margin: 0; }
+  .scene-caption { left: 18px; font-size: 13px; font-weight: 500; }
+  .scene-scale { right: 17px; font: 13px/1.6 var(--mono); opacity: .76; }
+  .desktop {
+    position: relative;
+    width: 268px;
+    height: 214px;
+    flex: none;
+    transform: scale(var(--zoom, 1));
+  }
+  .dark-scene .desktop { --zoom: 1.7; margin-top: 10px; }
+  .light-scene .desktop { margin-top: 24px; }
+  .tag-slot { position: absolute; inset: 0 0 auto; z-index: 2; display: flex; justify-content: center; }
+
+  /* The painted face is 27 px tall. The 11 px loop uses the space over the pet. */
+  .plate {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 38px;
+    padding: 13px 12px 0;
+    min-width: 52px;
+    max-width: 228px;
+    color: var(--cream);
+    font: 500 17px/23px var(--sans);
+    letter-spacing: 0;
+  }
+  .plate:not([data-painted])::before {
+    content: ""; position: absolute; inset: 11px 0 0;
+    border: 1px solid #142039; border-radius: 6px; background: var(--enamel);
+  }
+  .plate-art { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .tag-text {
+    position: relative;
+    display: block;
+    max-width: 204px;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .plate:focus-visible, button:focus-visible, input:focus-visible {
+    outline: 2px solid #ebc58a;
+    outline-offset: 3px;
+  }
+  .tooltip {
+    display: none;
+    position: absolute;
+    top: 43px; left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: 248px;
+    padding: 7px 10px;
+    background: #f8edd6;
+    border: 1px solid #8d795e;
+    border-radius: 5px;
+    color: #222838;
+    font: 400 13px/1.45 var(--sans);
+    text-align: left;
+    overflow-wrap: anywhere;
+    pointer-events: none;
+  }
+  .tag-slot:has(.plate[data-clipped="true"]:is(:hover, :focus-visible)) .tooltip { display: block; }
+  .sprite {
+    position: absolute;
+    left: 32px; bottom: 0;
+    width: 203px; height: 183px;
+    background: url("../packs/walklight/local_tool_attention.png") 100% 40% / 600% 600% no-repeat;
+  }
+  .light-scene .sprite { background-position: 40% 20%; }
+  .sprite[data-still] {
+    background-size: 89.5% 89.44444%;
+    background-position: 19.04762% 63.15789% !important;
+  }
+  .sprite[data-still="strike"] { background-image: url("../source/forge-attention/strike.png"); }
+  .sprite[data-still="windup"] { background-image: url("../source/forge-attention/windup.png"); }
+
+  .detail {
+    min-height: 198px;
+    padding: 14px 18px 15px;
+    background: #202a3a;
+    border: 1px solid #414d61;
+  }
+  h2 { margin: 0; font-size: 15px; font-weight: 550; }
+  .detail-caption { margin: 7px 0 0; color: #bbc2cd; font-size: 12px; text-align: center; }
+  .drawing-area { height: 112px; display: grid; place-items: center; }
+  .drawing { position: relative; width: 228px; height: 68px; transform: scale(1.43); }
+  .drawing .plate { position: absolute; left: 0; bottom: 1px; }
+  .width-rule {
+    position: absolute;
+    left: 12px; right: 12px; top: 13px; height: 6px;
+    border: solid #98a4b8;
+    border-width: 0 1px;
+    color: #d4d9e0;
+    font: 8px/9px var(--sans);
+    text-align: center;
+  }
+  .width-rule::before { content: ""; position: absolute; top: 3px; left: 0; right: 0; border-top: 1px solid #7c899d; }
+  .width-rule span { position: relative; top: -3px; background: #202a3a; padding: 0 5px; }
+  .measure { font-family: var(--mono); }
+  .height-rule {
+    position: absolute;
+    left: calc(100% + 6px); bottom: 1px;
+    width: 5px; height: 38px;
+    border-block: 1px solid #98a4b8;
+  }
+  .height-rule::before { content: ""; position: absolute; inset: 0 auto 0 2px; border-left: 1px solid #7c899d; }
+  .height-rule span {
+    position: absolute; left: 7px; top: 50%; transform: translateY(-50%);
+    white-space: nowrap; color: #d4d9e0; font: 8px/1 var(--mono);
+  }
+  .materials { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 18px; border-top: 1px solid var(--seam); }
+  .material { display: flex; align-items: center; gap: 12px; padding: 17px 0 3px; }
+  .material + .material { padding-left: 18px; }
+  .source-crop {
+    width: 46px; height: 40px; flex: none;
+    border-radius: 5px;
+    background: #19202c url("../source/forge-attention/strike.png") no-repeat;
+    box-shadow: inset 0 0 0 1px #536073;
+  }
+  .visor { background-position: -90px -30px; }
+  .ring { background-position: -103px -6px; }
+  .glove { background-position: -43px -47px; }
+  .material strong { display: block; font-size: 13px; font-weight: 500; }
+  .color-code { display: inline-flex; align-items: center; gap: 6px; margin-top: 3px; font: 11px/1.3 var(--mono); color: var(--muted); }
+  .color-code::before { content: ""; width: 9px; height: 9px; background: var(--chip); border-radius: 2px; }
+  .controls { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; padding: 20px 38px 30px; }
+  .controls label { display: grid; flex: 1 1 285px; gap: 6px; max-width: 550px; color: #c5cbd4; font-size: 13px; }
+  input, button { font: 14px/1.4 var(--sans); }
+  input { width: 100%; padding: 8px 11px; border: 1px solid #505b70; background: #19212e; color: var(--text); border-radius: 5px; }
+  button { padding: 8px 14px; border: 1px solid #7b694e; background: #2b2b2a; color: #f4d5a6; border-radius: 5px; cursor: pointer; }
+  button:hover { border-color: #c69c61; }
+  .source-note { width: min(100%, 1140px); margin: 0 auto; padding: 0 38px 28px; color: var(--muted); font-size: 13px; }
+  .source-note summary { width: fit-content; cursor: pointer; }
+  .source-note p { max-width: 85ch; line-height: 1.8; }
+  .source-note a { color: #e4be82; text-underline-offset: 3px; }
+  @media (max-width: 930px) {
+    #board { padding-inline: 22px; }
+    .dark-scene .desktop { --zoom: 1.45; }
+    .drawing { transform: translateX(-7px) scale(1.16); }
+    .scene-scale { display: none; }
+    .light-scene .scene-scale { display: block; }
+    .controls, .source-note { padding-inline: 22px; }
+  }
+  @media (max-width: 680px) {
+    #board { padding: 22px 14px 16px; }
+    .masthead { display: block; margin-bottom: 15px; }
+    .rule { margin-top: 7px; font-size: 13px; }
+    .studies { grid-template-columns: 1fr; gap: 10px; }
+    .dark-scene { grid-row: auto; min-height: 325px; }
+    .dark-scene .desktop { --zoom: 1.2; margin-top: 16px; }
+    .light-scene { height: 249px; }
+    .detail { min-height: 155px; }
+    .drawing-area { height: 82px; }
+    .detail-caption { margin-top: 0; }
+    .materials { gap: 7px; margin-top: 12px; }
+    .material, .material + .material { flex-direction: column; align-items: start; gap: 5px; padding: 12px 0 0; }
+    .material strong { font-size: 12px; }
+    .controls, .source-note { padding-inline: 14px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <section id="board" aria-labelledby="heading">
+    <header class="masthead">
+      <div><p class="project">eFishient / 走走灯</p><h1 id="heading">灯罩路牌</h1></div>
+      <p class="rule">会话标题静态单行，超长时在末尾显示「…」</p>
+    </header>
+    <div class="studies">
+      <section class="scene dark-scene" aria-label="深色桌面上的长标题">
+        <p class="scene-caption">深色桌面 · 长标题</p><p class="scene-scale">1.7×</p>
+        <div class="desktop">
+          <div class="tag-slot">
+            <div class="plate"><canvas class="plate-art" aria-hidden="true"></canvas><span class="tag-text" id="live-title">编写设计任务 Tab 测试用例并验证边界条件</span></div>
+            <span class="tooltip" aria-hidden="true"></span>
+          </div>
+          <div class="sprite" data-phase="27" role="img" aria-label="走走灯一手举起，另一手落锤"></div>
+        </div>
+      </section>
+      <section class="scene light-scene" aria-label="浅色桌面上的短标题">
+        <p class="scene-caption">浅色桌面 · 短标题</p><p class="scene-scale">原尺寸 1×</p>
+        <div class="desktop">
+          <div class="tag-slot">
+            <div class="plate"><canvas class="plate-art" aria-hidden="true"></canvas><span class="tag-text">核对用例</span></div>
+          </div>
+          <div class="sprite" data-phase="16" role="img" aria-label="走走灯摊掌举手，挥锤蓄力"></div>
+        </div>
+      </section>
+      <section class="detail" aria-labelledby="detail-heading">
+        <h2 id="detail-heading">卷边漆面与黄铜提环</h2>
+        <div class="drawing-area" aria-label="文字区最长 204 像素，漆面高 27 像素，含提环高 38 像素">
+          <div class="drawing" aria-hidden="true">
+            <div class="width-rule"><span>文字上限 <b class="measure">204 px</b></span></div>
+            <div class="plate"><canvas class="plate-art"></canvas><span class="tag-text">编写设计任务 Tab 测试用例并验证边界条件</span></div>
+            <div class="height-rule"><span>38 px</span></div>
+          </div>
+        </div>
+        <p class="detail-caption">27 px 漆面 · 17 px 字号 · 悬停可读完整标题</p>
+      </section>
+    </div>
+    <div class="materials" aria-label="从走走灯原画取色">
+      <div class="material"><span class="source-crop visor" aria-hidden="true"></span><div><strong>灯壳靛蓝 · 烤漆底板</strong><span class="color-code" style="--chip:var(--enamel)">#2A3D6A</span></div></div>
+      <div class="material"><span class="source-crop ring" aria-hidden="true"></span><div><strong>提环黄铜 · 挂耳与铆钉</strong><span class="color-code" style="--chip:var(--brass)">#CA954D</span></div></div>
+      <div class="material"><span class="source-crop glove" aria-hidden="true"></span><div><strong>手套米白 · 标题文字</strong><span class="color-code" style="--chip:var(--cream)">#FBDFAD</span></div></div>
+    </div>
+  </section>
+  <div class="controls">
+    <label for="title-input">试写名牌标题<input id="title-input" type="text" value="编写设计任务 Tab 测试用例并验证边界条件" autocomplete="off"></label>
+    <button type="button" id="motion">播放角色动画</button>
+  </div>
+  <details class="source-note" id="generation">
+    <summary>设计素材与 ImageGen 提示词</summary>
+    <p><a href="../source/walklight-nameplate-layout.png">图一 · 名牌布局稿</a>　<a href="walklight-forge-and-attention-reference.png">图二 · 角色原画</a>　<a href="walklight-visor-nameplate.png">透明名牌原画</a></p>
+    <p>把图一头顶的蓝色名牌改绘成一块手绘搪瓷「灯罩路牌」，只输出一块独立的空白底板，真正透明的 PNG 背景。图二是走走灯原画，照着它的灯罩曲线、靛蓝烤漆、深墨轮廓和旧黄铜提环来画。标牌本体宽高比约 8.4:1，严格正视、水平、左右端完整、居中。创意集中在上沿：一条薄薄的折弯雨檐，左端略翘，带一笔手绘高光，向右收成细边。两端各一枚小黄铜铆钉，角上两三处漆面磨损露出暖铜。中间九成宽度是安静、平整的深靛蓝书写面，能放清晰的一行米白字。整块要像角色身上拆下来的小道具，近看有笔触，缩到 228×27 像素仍能读懂轮廓。只画道具，无文字、符号、角色、灯泡、吊链、投影、背景或展示板。</p>
+  </details>
+</main>
+<script>
+  const master = new Image();
+  function paintPlate(node) {
+    const canvas = node.querySelector("canvas");
+    const density = 4;
+    const width = Math.round(parseFloat(getComputedStyle(node).width) * density);
+    canvas.width = width;
+    canvas.height = 38 * density;
+    const ctx = canvas.getContext("2d");
+    ctx.imageSmoothingQuality = "high";
+    // Preserve both end caps and the centre loop at a fixed scale as the text changes.
+    const source = [54, 236, 954, 1218, 1932, 2116];
+    const middle = Math.floor(width / 2);
+    const target = [0, 15*density, middle-11*density, middle+11*density, width-15*density, width];
+    for (let i = 0; i < source.length - 1; i++) {
+      const span = target[i+1] - target[i];
+      if (span > 0) ctx.drawImage(master, source[i], 106, source[i+1]-source[i], 464,
+                                   target[i], 0, span, canvas.height);
+    }
+    node.dataset.painted = "true";
+  }
+  master.addEventListener("load", () => {
+    const sizeChanges = new ResizeObserver(entries => entries.forEach(entry => paintPlate(entry.target)));
+    document.querySelectorAll(".plate").forEach(node => { paintPlate(node); sizeChanges.observe(node); });
+  });
+  master.src = "walklight-visor-nameplate.png";
+
+  const input = document.querySelector("#title-input");
+  const text = document.querySelector("#live-title");
+  const plate = text.parentElement;
+  const hint = plate.nextElementSibling;
+  function updateTitle() {
+    text.textContent = input.value;
+    hint.textContent = input.value;
+    const clipped = text.scrollWidth > text.clientWidth;
+    plate.dataset.clipped = String(clipped);
+    if (clipped) plate.tabIndex = 0;
+    else plate.removeAttribute("tabindex");
+  }
+  input.addEventListener("input", updateTitle);
+  document.fonts.ready.then(updateTitle);
+
+  // Exposure start ticks from the shipped walklight forge reel (60 ticks at 36 fps).
+  // Both samples use its transparent atlas, so they also work from a local file.
+  const exposures = [0,2,4,6,8,10,12,14,16,18,20,21,22,23,24,25,26,27,28,29,30,32,34,36,38,40,42,44,46,48,50,52,54,56,58,59];
+  const actors = [...document.querySelectorAll(".sprite")];
+  const motion = document.querySelector("#motion");
+  let running = false;
+  let elapsed = 0;
+  let started = 0;
+  let nextFrame = 0;
+  function paint(ms) {
+    for (const actor of actors) {
+      const tick = (Number(actor.dataset.phase) + Math.floor(ms*36/1000)) % 60;
+      const cell = exposures.findLastIndex(start => start <= tick);
+      actor.style.backgroundPosition = (cell % 6)*20 + "% " + Math.floor(cell / 6)*20 + "%";
+    }
+  }
+  function advance(now) {
+    paint(elapsed + now - started);
+    nextFrame = requestAnimationFrame(advance);
+  }
+  function setRunning(active) {
+    if (active === running) return;
+    running = active;
+    if (active) {
+      actors.forEach(actor => delete actor.dataset.still);
+      started = performance.now();
+      nextFrame = requestAnimationFrame(advance);
+    } else {
+      elapsed += performance.now() - started;
+      cancelAnimationFrame(nextFrame);
+    }
+    motion.textContent = active ? "暂停角色动画" : "播放角色动画";
+  }
+  paint(0);
+  actors[0].dataset.still = "strike";
+  actors[1].dataset.still = "windup";
+  motion.addEventListener("click", () => setRunning(!running));
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  reducedMotion.addEventListener("change", event => { if (event.matches) setRunning(false); });
+  if (!reducedMotion.matches && !new URLSearchParams(location.search).has("poster")) setRunning(true);
+</script>
+</body>
+</html>

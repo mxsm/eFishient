@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+         xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         IgnorableNamespaces="uap uap3 com rescap">
+  <!-- Windows reserves this publisher OID for local unsigned test packages. -->
+  <Identity Name="StackLamp.LockWidget" Version="1.0.1.0" ProcessorArchitecture="x64"
+            Publisher="CN=StackLamp, OID.2.25.311729368913984317654407730594956997722=1" />
+  <Properties>
+    <DisplayName>eFishient 锁屏状态卡</DisplayName>
+    <PublisherDisplayName>eFishient</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22621.0" MaxVersionTested="10.0.26300.0" />
+    <PackageDependency Name="Microsoft.WindowsAppRuntime.1.8" MinVersion="8000.0.0.0"
+      Publisher="CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US" />
+  </Dependencies>
+  <Resources><Resource Language="zh-CN" /></Resources>
+  <Applications>
+    <Application Id="Widget" Executable="eFishientWidget.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="eFishient 锁屏状态卡" Description="所选 Codex 会话的状态"
+        AppListEntry="none" BackgroundColor="transparent" Square44x44Logo="Assets\Square44x44Logo.png"
+        Square150x150Logo="Assets\Square150x150Logo.png" />
+      <Extensions>
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:ExeServer Executable="eFishientWidget.exe" Arguments="-RegisterProcessAsComServer" DisplayName="eFishient">
+              <com:Class Id="DC2CC940-8437-40D4-81EB-44C3985EBDD5" DisplayName="eFishient Status Widget" />
+            </com:ExeServer>
+          </com:ComServer>
+        </com:Extension>
+        <uap3:Extension Category="windows.appExtension">
+          <uap3:AppExtension Name="com.microsoft.windows.widgets" DisplayName="eFishient" Id="StackLampProvider" PublicFolder="Assets">
+            <uap3:Properties>
+              <WidgetProvider>
+                <ProviderIcons><Icon Path="Assets\WidgetIcon.png" /></ProviderIcons>
+                <Activation><CreateInstance ClassId="DC2CC940-8437-40D4-81EB-44C3985EBDD5" /></Activation>
+                <Definitions>
+                  <Definition Id="StackLampStatus" DisplayName="eFishient · Codex 状态"
+                              Description="查看所选会话中有多少正在执行、思考或等待确认。" AllowMultiple="false">
+                    <Capabilities><Capability><Size Name="small" /></Capability></Capabilities>
+                    <ThemeResources>
+                      <Icons><Icon Path="Assets\WidgetIcon.png" /></Icons>
+                      <Screenshots><Screenshot Path="Assets\WidgetPreview.png" DisplayAltText="走走灯角色与会话状态计数" /></Screenshots>
+                    </ThemeResources>
+                  </Definition>
+                </Definitions>
+              </WidgetProvider>
+            </uap3:Properties>
+          </uap3:AppExtension>
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities><rescap:Capability Name="runFullTrust" /></Capabilities>
+</Package>

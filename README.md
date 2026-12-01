@@ -1,0 +1,125 @@
+# eFishient
+
+![Three eFishient characters thinking, running a tool, and raising a hand for approval](assets/design/efishient-cover.png)
+
+English · [简体中文](README.zh-CN.md)
+
+eFishient is a Windows desktop pet written in Rust. Each Codex session or subagent you select gets its own character. A yellow light means it is thinking. It hammers at an anvil when a local tool runs, sends radio signals during network calls, and raises a hand with its red light on when it needs your input. When several agents are working at once, you can see which one needs you at a glance.
+
+## Rust desktop app for Windows x64
+
+Extract the portable package and double-click `eFishient.exe`. Click the eFishient icon in the system tray and select the Codex sessions you want to follow. A character appears for each selected session.
+
+## Codex hooks and eFishient actions
+
+The Rust desktop app listens for 10 Codex hooks by default. The receiver tracks active tools, questions, and approval requests for each session. Events from a subagent belong to its own character, identified by `agent_id`. The table describes the default animation pack. [Browse the action gallery](#efishient-action-gallery).
+
+| Codex hook | Trigger and receiver event | What the character does |
+| --- | --- | --- |
+| `UserPromptSubmit`, `SubagentStart` | A user submits a prompt or a subagent starts → `begin` | A fresh turn with no tool running starts with a yellow thinking light. Each time the character starts thinking, it picks one of nine gestures to repeat, such as blinking with its chin in its hand or glancing up. |
+| `PreModelRequest` | A model request is about to start → `waiting`. Background context compaction is filtered out. | The light stays yellow while waiting for the model. If a tool is still running or an approval is pending, the character continues the corresponding action. |
+| `PreToolUse` | A regular tool call starts → `tool_start` | Local commands and file edits such as `exec_command` and `apply_patch` bring out the hammer and anvil. Web searches and fetches such as `web.run` bring out the radio. If the tool category is unknown, the character walks with its green light on. |
+| `PreToolUse`, `PostToolUse` | A passive wait such as `wait_agent`, `wait_threads`, or `sleep` starts or finishes → `waiting` | When waiting is the only activity, the character thinks with its yellow light on. |
+| `PreToolUse`, `PermissionRequest` | `request_user_input` or `request_user_input_async` asks a question, or a tool requests permission → `attention` | The red light comes on and the character raises a hand. If a separate local tool is still running, it **keeps hammering with its other hand**. |
+| `PostToolUse` | A tool or question returns → `tool_end` | The receiver closes that call and clears its matching prompt. Any remaining tool or question determines the next action. When returning to thinking, the character finishes its current hammer stroke or radio cycle and puts the tool away. |
+| `Stop`, `Interrupt`, `SubagentStop` | A turn finishes, is interrupted, or a subagent stops → `end` | The character sits down. After 60 seconds of inactivity in this state, it blooms once from its seated pose and disappears. It can return if the same session becomes active again. |
+| `SessionEnd` | The session disconnects → `detach` | The receiver drops its hook state for that session. A seated character keeps its existing departure timer. |
+
+**When a question arrives during a test run.** If a terminal is running tests and the same session asks a question, the character raises one hand and keeps hammering with the other. Answer first and it lowers its hand while the tests continue. If the tests finish first, it puts down the hammer and keeps its hand up. If the command itself is waiting for permission to start and no other local tool is running, the character simply raises its hand.
+
+The receiver also checks activity from the same turn to identify tools such as Codex-hosted web search. If the receiver disconnects, active characters switch off their lights and rest. When Codex confirms that a session has been permanently deleted, its character blooms from its current pose and disappears. [Hook event mapping](rust/src/hook_event.rs) · [Receiver state logic](python/efishient.py) · [eFishient animation manifest](assets/packs/walklight/pack.json)
+
+### eFishient action gallery
+
+These clips show the default animation pack in action. To try one on your desktop, right-click a character and open the animation preview submenu.
+
+| General work · Walking | Waiting for the model · Looking up | Waiting for input · Hand raised |
+| :---: | :---: | :---: |
+| ![The green light is on as eFishient walks forward](assets/design/walklight-actions/working.gif) | ![With its yellow light on, eFishient rests its chin in its hand and looks up](assets/design/walklight-actions/glance.png) | ![With its red light on, eFishient raises an open hand](assets/design/walklight-actions/attention.png) |
+
+| Local tool · Hammer and sparks | Network tool · Signal and echo | Waiting for input while a local tool runs |
+| :---: | :---: | :---: |
+| ![Sparks fly as the hammer strikes the anvil](assets/design/walklight-actions/local_tool.gif) | ![eFishient sends a radio signal and waits for the echo](assets/design/walklight-actions/network_tool.gif) | <img src="assets/design/walklight-forge-and-attention.gif" width="180" alt="eFishient holds one hand up while the other draws the hammer back and strikes the anvil"> |
+
+| Turn ended · Sitting down | Receiver disconnected · Lights out | Stopped for 60 seconds · Bloom |
+| :---: | :---: | :---: |
+| ![eFishient sits with the soles of its boots facing forward](assets/design/walklight-actions/stopped.png) | ![With all three lights out, eFishient bows its head to rest](assets/design/walklight-actions/offline.png) | ![The seated character blossoms into flowers and the petals fade away](assets/design/walklight-actions/delete_stopped.gif) |
+
+<details>
+<summary>Four walks and their turns</summary>
+
+| Gait | Walking | Slowing to turn |
+| :---: | :---: | :---: |
+| Natural stride | ![Walking at an easy pace](assets/design/walklight-actions/working.gif) | ![The natural stride slows at the turning point](assets/design/walklight-actions/turn_working.gif) |
+| Patrol | ![Patrolling with hands behind the back](assets/design/walklight-actions/walk_patrol.gif) | ![The patrol slows at the turning point](assets/design/walklight-actions/turn_walk_patrol.gif) |
+| Brisk walk | ![Taking brisk steps with swinging arms](assets/design/walklight-actions/walk_brisk.gif) | ![The brisk walk slows at the turning point](assets/design/walklight-actions/turn_walk_brisk.gif) |
+| Scouting step | ![Lifting a boot to test the next step](assets/design/walklight-actions/walk_scout.gif) | ![The scouting step slows at the turning point](assets/design/walklight-actions/turn_walk_scout.gif) |
+
+</details>
+
+<details>
+<summary>Yellow-light thinking gestures and manual previews</summary>
+
+Each time eFishient starts thinking, it picks one of these nine gestures and repeats it.
+
+| Resting its chin and blinking | Glancing up | Tapping its cheek |
+| :---: | :---: | :---: |
+| ![Blinking with chin in hand](assets/design/walklight-actions/blink.png) | ![Looking up in thought](assets/design/walklight-actions/glance.png) | ![Gently tapping one cheek](assets/design/walklight-actions/tap.gif) |
+
+| Rubbing its temple | Stretching its arms | Weighing its options |
+| :---: | :---: | :---: |
+| ![Rubbing one temple](assets/design/walklight-actions/temple.png) | ![Relaxing the shoulders and stretching](assets/design/walklight-actions/stretch.gif) | ![Holding its palms out like a balance scale](assets/design/walklight-actions/think_balance.png) |
+
+| Trying another angle | Untangling a thread | Folding the problem smaller |
+| :---: | :---: | :---: |
+| ![Tilting its head to look from another angle](assets/design/walklight-actions/think_angle.png) | ![Straightening a tangled thread](assets/design/walklight-actions/think_thread.png) | ![Folding a sheet of paper between its hands](assets/design/walklight-actions/think_fold.png) |
+
+The right-click menu also lets you preview two more chin-in-hand poses.
+
+| Breathing quietly | Deep in thought |
+| :---: | :---: |
+| ![Breathing slowly with chin in hand](assets/design/walklight-actions/waiting.png) | ![Resting its chin on one hand in thought](assets/design/walklight-actions/legacy_ponder.png) |
+
+</details>
+
+<details>
+<summary>Putting tools away after a local or network call</summary>
+
+| Finishing at the anvil | Signing off the radio |
+| :---: | :---: |
+| ![Putting the hammer away and settling into a thinking pose](assets/design/walklight-actions/settle_local.gif) | ![Putting the radio away and settling into a thinking pose](assets/design/walklight-actions/settle_network.gif) |
+
+</details>
+
+<details>
+<summary>Bloom animations from different starting poses</summary>
+
+When a session is permanently deleted, eFishient departs from its current pose. The seated bloom appears above. The six other starting poses are shown below. A character hammering with one hand raised uses the raised-hand departure.
+
+| From walking | From thinking | From a raised hand |
+| :---: | :---: | :---: |
+| ![Blooming from a walking pose](assets/design/walklight-actions/delete_working.gif) | ![Blooming with chin in hand](assets/design/walklight-actions/delete_waiting.gif) | ![Blooming with a hand raised](assets/design/walklight-actions/delete_attention.gif) |
+
+| From resting with lights out | From the anvil | From the radio |
+| :---: | :---: | :---: |
+| ![Blooming from the lights-out resting pose](assets/design/walklight-actions/delete_offline.gif) | ![Blooming at the anvil](assets/design/walklight-actions/delete_local.gif) | ![Blooming at the radio](assets/design/walklight-actions/delete_network.gif) |
+
+</details>
+
+## Run from source
+
+Install the Rust MSVC toolchain, the Windows SDK, and the x64 C++ linker. Run the offline demo from the repository root.
+
+```powershell
+cargo run --locked --manifest-path rust/Cargo.toml -- --demo
+```
+
+Once the local receiver is ready, omit `-- --demo` to follow live Codex sessions.
+
+Run `.\rust\package.ps1` from the repository root to build `dist/eFishient-Windows-x64.zip`. For packaging prerequisites, Codex hook setup, and custom animations, see the [Rust desktop guide (in Chinese)](rust/README.md).
+
+## Animation assets
+
+The [asset catalog](assets/catalog.json) indexes the artwork in [assets/](assets/). To add a built-in Rust character, place its manifest and sprite atlases in `assets/packs/`, then register the manifest path in the [pack catalog](assets/packs/catalog.txt). Each character's manifest lists the atlases it uses.
+
+After updating the eFishient sprite atlases, regenerate the gallery thumbnails from the repository root with `python rust/tools/walklight-art/preview_gallery.py`. The script requires Pillow.
