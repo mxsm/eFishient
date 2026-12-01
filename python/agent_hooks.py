@@ -72,6 +72,10 @@ def codex_passive_tool(name):
     return name in CODEX_WAIT_TOOLS or name in ASK_TOOLS["codex"]
 
 
+def codex_asks_user(name):
+    return name.removeprefix("functions.") in ASK_TOOLS["codex"]
+
+
 def codex_tool_kind(name):
     if not isinstance(name, str):
         return None

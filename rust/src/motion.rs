@@ -5,6 +5,8 @@ use std::f64::consts::TAU;
 use std::hash::{BuildHasher, RandomState};
 
 pub const STOPPED_TIMEOUT: f64 = 60.0;
+pub const TOOL_LOCAL: &str = "tool.local";
+pub const TOOL_LOCAL_ATTENTION: &str = "tool.local.attention";
 
 fn draw_thinking_choice() -> u64 {
     RandomState::new().hash_one(())
@@ -20,7 +22,7 @@ pub enum ToolKind {
 impl ToolKind {
     fn slot(self) -> &'static str {
         match self {
-            Self::Local => "tool.local",
+            Self::Local => TOOL_LOCAL,
             Self::Network => "tool.network",
         }
     }
@@ -34,6 +36,7 @@ pub enum Observation {
     Completed(Option<ToolKind>),
     Waiting,
     Attention,
+    AttentionWithLocalTool,
     Stopped,
     Offline,
 }
@@ -47,6 +50,7 @@ pub enum Action {
     ToolStart { call: String, kind: ToolKind },
     ToolEnd { call: String },
     Attention,
+    RequestInput,
     Resume,
     Stop,
     Offline,
@@ -54,14 +58,21 @@ pub enum Action {
     SwitchPack,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum Attention {
+    Blocking,
+    Input,
+}
+
 #[derive(Debug)]
 pub struct Motion {
     base: &'static str,
     calls: Vec<(String, ToolKind)>,
     closed: HashSet<String>,
-    needs_attention: bool,
+    attention: Option<Attention>,
     playing: &'static str,
     previous: &'static str,
+    previous_phase: f64,
     slot_seconds: f64,
     session_seed: u32,
     walks_started: u64,
@@ -90,9 +101,10 @@ impl Motion {
             base: "waiting",
             calls: Vec::new(),
             closed: HashSet::new(),
-            needs_attention: false,
+            attention: None,
             playing: "waiting",
             previous: "offline",
+            previous_phase: 0.0,
             slot_seconds: 0.0,
             session_seed: seed,
             walks_started: 0,
@@ -122,6 +134,20 @@ impl Motion {
 
     pub fn slot_seconds(&self) -> f64 {
         self.slot_seconds
+    }
+
+    pub fn forge_transition(&self) -> Option<(&'static str, f64, f64)> {
+        const DURATION: f64 = 0.18;
+        let phase = match (self.previous, self.playing) {
+            (TOOL_LOCAL, TOOL_LOCAL_ATTENTION) | (TOOL_LOCAL_ATTENTION, TOOL_LOCAL) => self.phase,
+            (TOOL_LOCAL_ATTENTION, "attention") => self.previous_phase,
+            _ => return None,
+        };
+        (self.slot_seconds < DURATION).then_some((
+            self.previous,
+            phase,
+            self.slot_seconds / DURATION,
+        ))
     }
 
     pub fn walk_seed_and_bout(&self) -> (u32, u64) {
@@ -199,6 +225,11 @@ impl Motion {
                 };
                 self.select(self.base);
             }
+            Observation::AttentionWithLocalTool => {
+                self.finishing_tool = false;
+                self.base = "attention";
+                self.select(TOOL_LOCAL_ATTENTION);
+            }
             Observation::Running(kind) => {
                 let slot = kind.slot();
                 if self.finishing_tool && self.playing == slot {
@@ -220,6 +251,7 @@ impl Motion {
                     self.base = "working";
                 }
                 self.finishing_tool = self.playing.starts_with("tool.")
+                    && self.playing != TOOL_LOCAL_ATTENTION
                     && !(self.completed_cycle && self.phase < 1e-10);
                 if !self.finishing_tool {
                     self.select(self.base);
@@ -279,6 +311,7 @@ impl Motion {
 
     fn change_slot(&mut self, slot: &'static str) {
         self.previous = self.playing;
+        self.previous_phase = self.phase;
         self.playing = slot;
         self.slot_seconds = 0.0;
         if slot == "working" {
@@ -286,8 +319,13 @@ impl Motion {
         } else if slot == "waiting" {
             self.waits_started = self.waits_started.wrapping_add(1);
         }
-        self.phase = 0.0;
-        self.completed_cycle = false;
+        if !matches!(
+            (self.previous, slot),
+            (TOOL_LOCAL, TOOL_LOCAL_ATTENTION) | (TOOL_LOCAL_ATTENTION, TOOL_LOCAL)
+        ) {
+            self.phase = 0.0;
+            self.completed_cycle = false;
+        }
     }
 
     pub fn apply(&mut self, action: &Action) {
@@ -310,7 +348,7 @@ impl Motion {
             Action::Begin | Action::Stop | Action::Offline | Action::Delete => {
                 self.calls.clear();
                 self.closed.clear();
-                self.needs_attention = false;
+                self.attention = None;
                 self.finishing_tool = false;
                 self.base = match action {
                     Action::Stop => "stopped",
@@ -361,21 +399,30 @@ impl Motion {
                 let (_, kind) = self.calls.remove(index);
                 // Retain only the outgoing visual. Logical calls have already finished.
                 self.finishing_tool = self.calls.is_empty()
-                    && !self.needs_attention
+                    && self.attention.is_none()
                     && self.playing == kind.slot()
                     && !(self.completed_cycle && self.phase < 1e-10);
             }
-            Action::Attention => {
-                self.needs_attention = true;
+            Action::Attention | Action::RequestInput => {
+                self.attention = Some(if matches!(action, Action::RequestInput) {
+                    Attention::Input
+                } else {
+                    Attention::Blocking
+                });
                 self.finishing_tool = false;
                 self.visible = true;
             }
-            Action::Resume => self.needs_attention = false,
+            Action::Resume => self.attention = None,
             // The host owns pack selection and resources. No clock or position reset.
             Action::SwitchPack => return,
         }
-        if self.needs_attention {
-            self.select("attention");
+        if let Some(attention) = &self.attention {
+            let local = self.calls.iter().any(|(_, kind)| *kind == ToolKind::Local);
+            self.select(if *attention == Attention::Input && local {
+                TOOL_LOCAL_ATTENTION
+            } else {
+                "attention"
+            });
         } else if let Some((_, kind)) = self.calls.last() {
             self.select(kind.slot());
         } else if !self.finishing_tool {

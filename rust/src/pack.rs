@@ -1,4 +1,7 @@
-use crate::{animation::Playback, motion::Motion};
+use crate::{
+    animation::Playback,
+    motion::{Motion, TOOL_LOCAL, TOOL_LOCAL_ATTENTION},
+};
 use image::codecs::png::PngDecoder;
 use image::{DynamicImage, ImageDecoder, Limits};
 use serde::Deserialize;
@@ -10,7 +13,6 @@ use std::path::Path;
 use std::rc::Rc;
 
 const BASE_SLOTS: [&str; 5] = ["working", "waiting", "attention", "stopped", "offline"];
-const TOOL_LOCAL: &str = "tool.local";
 const TOOL_NETWORK: &str = "tool.network";
 const DELETED: &str = "lifecycle.deleted";
 const MANIFEST_LIMIT: u64 = 1024 * 1024;
@@ -198,7 +200,10 @@ impl Manifest {
         }
         for (slot, name) in &manifest.slots {
             if !BASE_SLOTS.contains(&slot.as_str())
-                && !matches!(slot.as_str(), TOOL_LOCAL | TOOL_NETWORK | DELETED)
+                && !matches!(
+                    slot.as_str(),
+                    TOOL_LOCAL | TOOL_LOCAL_ATTENTION | TOOL_NETWORK | DELETED
+                )
             {
                 return Err(format!("未知槽位 slots.{slot}"));
             }
@@ -391,6 +396,7 @@ impl Pack {
             .get(slot)
             .or_else(|| match slot {
                 TOOL_LOCAL | TOOL_NETWORK => self.slots.get("working"),
+                TOOL_LOCAL_ATTENTION => self.slots.get("attention"),
                 "lifecycle.retired" => self.slots.get(DELETED),
                 _ => None,
             })
@@ -398,16 +404,41 @@ impl Pack {
     }
 
     pub fn presentation(&self, motion: &Motion) -> Option<(&str, f64)> {
+        if motion.slot() == TOOL_LOCAL_ATTENTION && !self.slots.contains_key(TOOL_LOCAL_ATTENTION) {
+            let id = self.slot_clip("attention")?;
+            let age = motion.slot_seconds() / self.clip_duration(id)?;
+            let phase = if self.clip_loops(id) {
+                age.fract()
+            } else {
+                age.min(1.0)
+            };
+            return Some((id, phase));
+        }
         self.playback
             .select(motion, |name| self.clip_duration(name))
             .or_else(|| self.slot_clip(motion.slot()).map(|id| (id, motion.phase())))
     }
 
+    pub fn forge_transition(&self, motion: &Motion) -> Option<(Frame, f64)> {
+        if !self.slots.contains_key(TOOL_LOCAL_ATTENTION) {
+            return None;
+        }
+        let (previous, phase, progress) = motion.forge_transition()?;
+        Some((self.clip_frame(self.slot_clip(previous)?, phase)?, progress))
+    }
+
     pub fn timing(&self, motion: &Motion) -> (f64, bool) {
+        let slot = if motion.slot() == TOOL_LOCAL_ATTENTION
+            && !self.slots.contains_key(TOOL_LOCAL_ATTENTION)
+        {
+            TOOL_LOCAL
+        } else {
+            motion.slot()
+        };
         let id = self
             .playback
             .timing_clip(motion)
-            .or_else(|| self.slot_clip(motion.slot()));
+            .or_else(|| self.slot_clip(slot));
         id.map_or((0.0, false), |id| {
             (self.clip_duration(id).unwrap_or(0.0), self.clip_loops(id))
         })

@@ -77,6 +77,121 @@ fn sample(rows: Vec<Session>) -> Snapshot {
 }
 
 #[test]
+#[ignore = "exercises the shipped combined sprites in an isolated native viewport"]
+fn waiting_input_and_local_forge_share_one_window_and_clock() {
+    let _desktop = PrivateDesktop::new().unwrap();
+    let manifest =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/packs/walklight/pack.json");
+    let pack = Pack::load(&manifest).unwrap();
+    let period = pack.clip_duration("local_tool").unwrap();
+    assert_eq!(pack.clip_duration("local_tool_attention"), Some(period));
+    let trace =
+        std::env::temp_dir().join(format!("efishient-forge-test-{}.jsonl", std::process::id()));
+    let title = "边打铁，边举手";
+    let steps = [
+        (
+            "working",
+            "local",
+            "running_tool",
+            "tool.local",
+            "local_tool",
+        ),
+        (
+            "attention",
+            "local",
+            "running_tool",
+            "tool.local.attention",
+            "local_tool_attention",
+        ),
+        (
+            "working",
+            "local",
+            "running_tool",
+            "tool.local",
+            "local_tool",
+        ),
+        (
+            "attention",
+            "local",
+            "running_tool",
+            "tool.local.attention",
+            "local_tool_attention",
+        ),
+        ("attention", "", "", "attention", "attention"),
+        ("waiting", "", "", "waiting", ""),
+    ];
+    let mut next = Instant::now();
+    let mut index = 0;
+    let mut window = None;
+    run_live_inner(
+        vec![pack],
+        NativeOptions {
+            trace: Some(trace.clone()),
+            exit_after_ms: Some(7000),
+        },
+        Platform::init().unwrap(),
+        None,
+        || {
+            if Instant::now() < next {
+                return None;
+            }
+            if index > 0 {
+                let views = windows_on_test_thread();
+                let [(hwnd, name)] = views.as_slice() else {
+                    panic!("expected one isolated pet window, got {views:?}");
+                };
+                assert_eq!(name, title);
+                assert_eq!(*window.get_or_insert(*hwnd), *hwnd);
+            }
+            let Some(&(state, kind, observation, _, _)) = steps.get(index) else {
+                unsafe { PostQuitMessage(0) };
+                return None;
+            };
+            index += 1;
+            next = Instant::now() + Duration::from_millis(320);
+            Some(Ok(sample(vec![Session {
+                id: "forge-test".into(),
+                title: title.into(),
+                turn: "one".into(),
+                state: state.into(),
+                tool_kind: kind.into(),
+                observation: observation.into(),
+                ..Default::default()
+            }])))
+        },
+    )
+    .unwrap();
+    let text = fs::read_to_string(&trace).unwrap();
+    fs::remove_file(&trace).unwrap();
+    let mut rows = text
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .filter(|line| line["event"] == "session");
+    let mut first_ms = 0.0;
+    for (index, (state, kind, observation, slot, clip)) in steps.into_iter().enumerate() {
+        let row = rows.next().unwrap();
+        assert_eq!(row["state"], state);
+        assert_eq!(row["tool_kind"], kind);
+        assert_eq!(row["observation"], observation);
+        assert_eq!(row["slot"], slot);
+        assert_eq!(row["visible"], true);
+        if !clip.is_empty() {
+            assert_eq!(row["clip"], clip);
+        }
+        let ms = row["ms"].as_f64().unwrap();
+        if index == 0 {
+            first_ms = ms;
+        } else if index < 4 {
+            let expected = ((ms - first_ms) / 1000.0 / period).fract();
+            assert!(
+                (row["phase"].as_f64().unwrap() - expected).abs() < 0.015,
+                "{row}"
+            );
+        }
+    }
+}
+
+#[test]
 #[ignore = "exercises live Win32 windows on a private desktop with an isolated feed"]
 fn live_windows_reconcile_titles_approval_state_and_stopped_retention() {
     let _desktop = PrivateDesktop::new().unwrap();

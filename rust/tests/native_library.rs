@@ -97,7 +97,7 @@ fn picks_every_clip_in_native_window_and_approval_interrupts_preview() {
     names.sort();
     assert_eq!(
         names.len(),
-        33,
+        34,
         "update the coverage count when adding original performances"
     );
     let nonce = SystemTime::now()

@@ -1,5 +1,4 @@
-// Run on Windows with Node and the .NET Framework SDK. No build-time software
-// or original character-specific drawing code is needed by the Rust player.
+// Run on Windows with Node, the .NET Framework SDK, and Python with Pillow and NumPy.
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
@@ -86,6 +85,8 @@ for (const [slot, source] of Object.entries(slots)) {
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "efishient-art-"));
 try {
+    const combined = "local_tool_attention";
+    const combinedSlot = "tool.local.attention";
     const legacy = path.join(temp, "walklight-frames.json");
     const plans = path.join(temp, "takes.json"), index = path.join(temp, "result.json");
     const exe = path.join(temp, "Bake.exe");
@@ -104,6 +105,14 @@ try {
     execFileSync(path.join(framework, "csc.exe"), args, { stdio: "inherit" });
     execFileSync(exe, [plans, temp, index], { stdio: "inherit" });
     const result = JSON.parse(fs.readFileSync(index, "utf8").replace(/^\uFEFF/, ""));
+    // The compound reel is inked in the storyboard itself. Bake its registered
+    // RGBA keys directly so the glove, light and sparks get only one resampling.
+    const generator = path.join(project, "concepts", "source", "forge_attention.py");
+    const reel = JSON.parse(execFileSync("python", ["-B", generator, temp], { encoding: "utf8" }));
+    add(combined, "边打铁，边举手", combined, specs.local_tool.frames.length, specs.local_tool.fps, true);
+    result.push(reel);
+    slots[combinedSlot] = combined;
+    playback.departures[combinedSlot] = playback.departures.attention;
     const pages = [], clips = {};
     let decodedBytes = 0;
     for (const [i, take] of takes.entries()) {
@@ -114,7 +123,7 @@ try {
         if (size > 64 * 1024 * 1024) throw Error("Atlas exceeds 64 MiB: " + atlas);
         decodedBytes += size;
         pages.push({ atlas, frameSize, columns });
-        const group = take.mode === "delete" ? "退场" : take.mode === "settle" || name.endsWith("_tool") ? "工具" :
+        const group = take.mode === "delete" ? "退场" : take.mode === "settle" || name.endsWith("_tool") || name === combined ? "工具" :
             take.mode === "turn" || take.source.startsWith("walk_") || take.source === "working" ? "步态与折返" :
             take.source === "waiting" ? "思考" : "状态";
         clips[name] = { label: take.label, group, page: i, frames, fps: take.fps, loop: take.loop };

@@ -1,6 +1,6 @@
 # eFishient · 可换动画的 Rust 桌面角色
 
-解压整个便携包，双击 **eFishient.exe**，默认接入本机 Codex。每个勾选的会话各有一只角色，头顶显示实际任务标题，悬停可读全文。同名会话按完整 ID 区分。点击 Windows 通知区域里的 eFishient 图标可以勾选、隐藏或找回角色。没有活动会话时托盘仍保留；再次启动会打开选择菜单。Rust 版保存自己的选择，首次启动沿用旧桌面版已隐藏的会话。
+解压整个便携包，双击 **eFishient.exe**，默认接入本机 Codex。每个勾选的会话各有一只角色，头顶显示实际任务标题。长标题会在名牌中往返滚动，悬停也可读全文。关闭 Windows 动画效果时，名牌静止。同名会话按完整 ID 区分。点击 Windows 通知区域里的 eFishient 图标可以勾选、隐藏或找回角色。没有活动会话时托盘仍保留；再次启动会打开选择菜单。Rust 版保存自己的选择，首次启动沿用旧桌面版已隐藏的会话。
 
 角色从本机 8765/8766 接收状态。十项 Codex Hook 共用原生发送程序 `eFishient-Hook.exe`。父会话和子代理各有自己的角色。子代理的开始、工具调用、审批和停止按它的 `agent_id` 归属。发送程序从标准输入读取一次事件，把事件类型和会话、回合、工具、调用标识发给本机接收器，然后退出。审批由 Codex 处理。桌面动画和 Hook 均采用 Rust；接收器与会话观察器使用随包 Python。已启用的锁屏卡片继续读取勾选会话的计数，窗口标题只在桌面显示。
 
@@ -10,11 +10,11 @@
 .\receiver\runtime\python.exe -B .\.agents\skills\efishient-desktop\scripts\codex_hooks.py --scope user --rust-hook .\eFishient-Hook.exe
 ```
 
-人工确认会立即抢占工具动作，恢复工作以实际后续事件为准。结束的会话坐下。静默满 60 秒时，走走灯从坐姿播放一次「灯芯开花」，随后收起。同一会话再次活动时，角色会立即回来，退场中也能恢复。已核实的永久删除会从角色当时的姿势播放退场。
+同一会话等待人工输入时，仍在运行的独立本地工具会让走走灯边打铁边举手。输入先完成时继续当前锤击，工具先完成时变为普通举手。只有待确认的调用时使用普通举手。结束的会话坐下。静默满 60 秒时，走走灯从坐姿播放一次「灯芯开花」，随后收起。同一会话再次活动时，角色会立即回来，退场中也能恢复。已核实的永久删除会从角色当时的姿势播放退场。
 
 ## 看动作
 
-**右键角色 → 预览动作**，选一组再点动作名，即可在原地重播指定片段。实时模式选「跟随 Codex 会话」恢复，离线模式选「跟随自动展演」。完整包共有 33 个片段。
+**右键角色 → 预览动作**，选一组再点动作名，即可在原地重播指定片段。组合动作在「工具 → 边打铁，边举手」。实时模式选「跟随 Codex 会话」恢复，离线模式选「跟随自动展演」。完整包共有 34 个片段。
 
 | 分组 | 收录的动作 |
 | --- | --- |
@@ -23,7 +23,7 @@
 | 工具 | 角色停在原地打铁或收发信号，保持停下时的朝向，直到工具动作收尾。恢复行走时从当前位置继续。 |
 | 状态与退场 | 举手提醒、收工坐下、熄灯休息；按离开前的动作选择七种灯芯开花 |
 
-使用 `--demo` 可另开约 111 秒一轮的离线展演。前 19 秒依次看到走路、打铁、审批、恢复和短联网，随后是长思考，最后收工、熄灯，再从工作姿势开花退场。自然步当前可见高度约 153 像素。头顶名牌按标题长度收放，长标题在一行末尾显示省略号。字体优先使用本机的 Noto Sans SC，缺少时使用微软雅黑 UI。
+使用 `--demo` 可另开约 111 秒一轮的离线展演。前 19 秒依次看到走路、打铁、审批、恢复和短联网，随后是长思考，最后收工、熄灯，再从工作姿势开花退场。自然步当前可见高度约 153 像素。头顶名牌按标题长度收放。字体优先使用本机的 Noto Sans SC，缺少时使用微软雅黑 UI。
 
 **双击角色换包，按住左键拖动，右键打开菜单。** 实时模式可为选中的角色指定外观。离线模式还可以重播、模拟等待确认或恢复。
 
@@ -36,7 +36,7 @@
 
 v2 包可以把 `playback.thinking` 写成片段 ID 列表，例如 `["blink", "think_thread", "think_fold"]`。每个 ID 须对应本包 `clips` 中的不同片段。已有包使用阶段对象数组时，仍按其中的 `start`、`cues` 和可选 `period` 编排思考动作。省略此配置或使用空列表时，播放器使用本包的 `slots.waiting`。
 
-v1 支持五个必需槽 `working`、`waiting`、`attention`、`stopped`、`offline`，以及三个可选槽 `tool.local`、`tool.network`、`lifecycle.deleted`。思考时使用 `slots.waiting`。缺少工具片段时使用当前包的工作动作。
+五个必需槽为 `working`、`waiting`、`attention`、`stopped`、`offline`。角色包可提供 `tool.local`、`tool.network`、`tool.local.attention` 和 `lifecycle.deleted`。`tool.local.attention` 使用与 `tool.local` 相同的锤击时钟，角色包缺少这个组合片段时会播放 `attention`。普通工具槽缺少片段时使用当前包的工作动作。v1 的思考动作取自 `slots.waiting`。
 
 停止超时在 Trace 中记为 `lifecycle.retired`，永久删除记为 `lifecycle.deleted`。v2 包可用 `playback.departures.stopped` 指定坐姿退场，完整走走灯包使用 `delete_stopped`。缺少对应姿势时，两个版本都可通过 `slots["lifecycle.deleted"]` 提供通用退场片段。退场播放一次，包中缺少可用片段时直接隐藏。Windows 启用减少动态效果时，有退场片段的角色会从当前姿势快速淡出。
 
@@ -67,7 +67,9 @@ cargo run --locked --manifest-path rust/Cargo.toml
 .\rust\package.ps1
 ```
 
-点透测试在独立 Windows 桌面创建下层见证窗口。动画库测试逐项播放 33 个片段，回放测试用 `assets/samples/walklight.json` 和 `assets/packs/brasswing.json` 检查换肤和审批。测试结束后均会关闭各自的角色。完整包的文件已包含在 `assets/packs/walklight/` 中。美术开发者需要从经典版图集重新导出时，在项目根目录运行 `node rust/tools/walklight-art/build.cjs`。
+点透测试在独立 Windows 桌面创建下层见证窗口。组合动作测试在独立桌面检查锤击相位和两种退出顺序。动画库测试逐项播放 34 个片段，回放测试用 `assets/samples/walklight.json` 和 `assets/packs/brasswing.json` 检查换肤和审批。测试结束后均会关闭各自的角色。完整包的文件已包含在 `assets/packs/walklight/` 中。导出动画包需要 Node、.NET Framework SDK，以及装有 Pillow 和 NumPy 的 Python。在项目根目录运行 `node rust/tools/walklight-art/build.cjs`。
+
+「边打铁，边举手」的原始分镜在 `assets/design/walklight-forge-and-attention-reference.png`。四张透明原画收在 `assets/source/forge-attention/`。第 0 帧半握抬手，第 16 帧摊掌蓄力，第 27 帧锤面碰到热铁，第 40 帧回弹。每轮按 36 fps 播放 60 帧。要对照实际播放效果，可打开 `assets/design/walklight-forge-and-attention.gif`。更新原画后运行上述导出命令，再执行 `python rust/tools/walklight-art/test_forge_attention.py` 核对四个姿势、双手和火星时序。
 
 桌面默认在主显示器工作区内漫游。要复测 Rust 锁屏接口投影，在安装了 x64 Windows App Runtime 1.8 的开发机上执行下列命令。它会从真实 WinMD 生成 Rust 投影，在本进程内调用提供程序接口，无需安装或重新固定小组件。
 
