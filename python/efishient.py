@@ -24,6 +24,14 @@ WEB_ROOT = APP_DIR.parent if (APP_DIR / "desktop/build.py").is_file() else APP_D
 ASSET_CATALOG = "assets/catalog.json"
 
 
+def web_source(root, relative):
+    # Source checkouts keep the dashboard in docs/. Portable releases serve it
+    # beside the receiver so its relative links to assets/ also work offline.
+    if relative in ("eFishient.html", "eFishient.md") and (root / "docs" / relative).is_file():
+        return root / "docs" / relative
+    return root / relative
+
+
 def web_files(root):
     files = {}
     catalog = root / ASSET_CATALOG
@@ -46,7 +54,7 @@ def web_files(root):
     for suffix in (".html", ".md"):
         current = "eFishient" + suffix
         legacy = "StackLamp" + suffix
-        name = legacy if not (root / current).is_file() and (root / legacy).is_file() else current
+        name = legacy if not web_source(root, current).is_file() and (root / legacy).is_file() else current
         files["/" + current] = files["/" + legacy] = name
     files["/"] = files["/eFishient.html"]
     return files
@@ -399,7 +407,7 @@ class Handler(BaseHTTPRequestHandler):
         name = WEB_FILES.get(unquote(path))
         if name is None:
             return self.reply(404)
-        file = WEB_ROOT / name
+        file = web_source(WEB_ROOT, name)
         if not file.is_file():
             return self.reply(404)
         return self.reply(200, file.read_bytes(), WEB_TYPES[file.suffix])

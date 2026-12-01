@@ -37,9 +37,9 @@ These clips show the default animation pack in action. To try one on your deskto
 | :---: | :---: | :---: |
 | ![The green light is on as eFishient walks forward](assets/design/walklight-actions/working.gif) | ![With its yellow light on, eFishient rests its chin in its hand and looks up](assets/design/walklight-actions/glance.png) | ![With its red light on, eFishient raises an open hand](assets/design/walklight-actions/attention.png) |
 
-| Local tool · Hammer and sparks | Network tool · Signal and echo | Waiting for input while a local tool runs |
+| Local tool · Hammer and sparks ([storyboard](assets/design/efishient-solo-forge-impact.png) · [spark detail](assets/design/efishient-solo-forge-sparks.png)) | Network tool · Signal and echo | Waiting for input while a local tool runs |
 | :---: | :---: | :---: |
-| ![Sparks fly as the hammer strikes the anvil](assets/design/walklight-actions/local_tool.gif) | ![eFishient sends a radio signal and waits for the echo](assets/design/walklight-actions/network_tool.gif) | <img src="assets/design/walklight-forge-and-attention.gif" width="180" alt="eFishient holds one hand up while the other draws the hammer back and strikes the anvil"> |
+| ![eFishient strikes the hot iron. Sparks fan upward and to both sides, and embers fall past the anvil as the hammer rebounds.](assets/design/walklight-actions/local_tool.gif) | ![eFishient sends a radio signal and waits for the echo](assets/design/walklight-actions/network_tool.gif) | <img src="assets/design/walklight-forge-and-attention.gif" width="180" alt="eFishient holds one hand up while the other draws the hammer back and strikes the anvil"> |
 
 | Turn ended · Sitting down | Receiver disconnected · Lights out | Stopped for 60 seconds · Bloom |
 | :---: | :---: | :---: |
