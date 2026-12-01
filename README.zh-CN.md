@@ -37,9 +37,9 @@ Rust 桌面版默认接入 10 种 Codex Hook。接收器按会话汇总正在运
 | :---: | :---: | :---: |
 | ![绿灯亮起，eFishient 迈步前行](assets/design/walklight-actions/working.gif) | ![黄灯亮起，eFishient 托腮抬眼](assets/design/walklight-actions/glance.png) | ![红灯亮起，eFishient 摊掌举手](assets/design/walklight-actions/attention.png) |
 
-| 本地工具 · 打铁与火星 | 网络工具 · 发报与回波 | 本地工具运行中等待输入 |
+| 本地工具 · 打铁与火星（[动作分镜](assets/design/efishient-solo-forge-impact.png) · [铁花细节](assets/design/efishient-solo-forge-sparks.png)） | 网络工具 · 发报与回波 | 本地工具运行中等待输入 |
 | :---: | :---: | :---: |
-| ![锤头落在铁砧上，火星从落点溅出](assets/design/walklight-actions/local_tool.gif) | ![eFishient 发出信号，等待回波返回](assets/design/walklight-actions/network_tool.gif) | <img src="assets/design/walklight-forge-and-attention.gif" width="180" alt="边打铁，边举手：一只手保持举起，另一只手蓄力并落锤"> |
+| ![eFishient 挥锤击中铁坯，铁花向两侧和上方迸开，锤头回弹时余烬越过砧沿下落](assets/design/walklight-actions/local_tool.gif) | ![eFishient 发出信号，等待回波返回](assets/design/walklight-actions/network_tool.gif) | <img src="assets/design/walklight-forge-and-attention.gif" width="180" alt="边打铁，边举手：一只手保持举起，另一只手蓄力并落锤"> |
 
 | 回合结束 · 收工坐下 | 接收器断连 · 熄灯休息 | 停止满 60 秒 · 灯芯开花 |
 | :---: | :---: | :---: |

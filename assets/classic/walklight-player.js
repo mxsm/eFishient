@@ -1,5 +1,6 @@
 /* WalklightFrames[state] = {image, frames:[[x,y,w,h],...], anchors?:[[ax,ay],...], lens?:[[cx,cy,rx,ry],...],
-   referenceHeight?, scale?, fps?, pingPong?, poster?}. Anchors use local frame pixels. */
+   bodyMarks?:[[crownX,crownY],[footX,footY]], referenceHeight?, scale?, fps?, pingPong?, poster?}.
+   Anchors use local frame pixels. Body marks are relative to the final frame's anchor. */
 (() => {
   "use strict";
   const scriptBase = document.currentScript?.src || document.baseURI;
@@ -57,8 +58,13 @@
       if (other?.image !== spec.image || !Array.isArray(other.frames)) continue;
       for (const rect of other.frames) reference = Math.max(reference, positive(rect?.[3], 1));
     }
+    const marks = spec.bodyMarks;
+    const hasMarks = Array.isArray(marks) && marks.length === 2
+      && marks.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))
+      && marks[1][1] > marks[0][1];
     return {
       image, spec, frames, reference:positive(spec.referenceHeight, reference),
+      bodyMarks:hasMarks ? marks : null,
       stopTime:Math.max(settle, (frames.length - 1) / positive(spec.fps, Infinity)),
       left:Math.max(...frames.map(f => f.ax)), right:Math.max(...frames.map(f => f.w - f.ax)),
       above:Math.max(...frames.map(f => f.ay)), below:Math.max(...frames.map(f => f.h - f.ay))
@@ -264,7 +270,8 @@
       if (finish?.mix > 0) {
         const tool = placement(clip,state,finish.lastFrameTime,false,w,h);
         const waiting = placement(finish.yellow,"waiting",Math.max(0,(performance.now()-finish.waitingAt)/1000),false,w,h);
-        const from = landmarks(tool,bodyMarks[clipName]), to = landmarks(waiting,bodyMarks.waiting);
+        const from = landmarks(tool,clip.bodyMarks || bodyMarks[clipName]);
+        const to = landmarks(waiting,finish.yellow.bodyMarks || bodyMarks.waiting);
         const mix = finish.mix;
         const shared = from.map(([x,y],i) => [x+(to[i][0]-x)*mix,y+(to[i][1]-y)*mix]);
         drawPose(clip,tool,1-mix,w,registration(from,shared));

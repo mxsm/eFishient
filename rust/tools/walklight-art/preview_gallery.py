@@ -28,7 +28,7 @@ STILLS = {
     "legacy_ponder": 29,
 }
 # Start a looping preview on a readable pose even when animation is paused.
-LOOP_START = {"local_tool": 32, "network_tool": 32, "working": 11}
+LOOP_START = {"local_tool": 27, "network_tool": 32, "working": 11}
 
 
 def render_frame(atlas, page, cell):
@@ -41,10 +41,10 @@ def render_frame(atlas, page, cell):
     return tile.resize(SIZE, Image.Resampling.LANCZOS)
 
 
-def save_gif(path, atlas, page, clip, start):
+def save_gif(path, atlas, page, clip, start, preview_fps):
     ticks = clip["frames"]
     seconds = len(ticks) / clip["fps"]
-    count = min(len(ticks), max(6, round(seconds * 18)))
+    count = min(len(ticks), max(6, round(seconds * preview_fps)))
     # Sample the original timeline. One-shot gestures include their last pose.
     if clip["loop"]:
         indices = [(start + i * len(ticks) // count) % len(ticks) for i in range(count)]
@@ -79,7 +79,10 @@ def main():
                 cell = clip["frames"][STILLS[name]]
                 render_frame(atlas, page, cell).save(OUTPUT / f"{name}.png", optimize=True)
             else:
-                save_gif(OUTPUT / f"{name}.gif", atlas, page, clip, LOOP_START.get(name, 0))
+                # The forge flashes for a single tick on contact.
+                preview_fps = clip["fps"] if name == "local_tool" else 18
+                save_gif(OUTPUT / f"{name}.gif", atlas, page, clip,
+                         LOOP_START.get(name, 0), preview_fps)
 
 
 if __name__ == "__main__":

@@ -861,6 +861,9 @@ def main():
             metadata[name] = meta
             tool_specs[name] = tool_poses[name],meta
         pack(tool_specs,staging/tool_path,scale=TOOL_SCALE,save_colour_edges=save_palette)
+        # Keep the original shared tool page intact for the network action.
+        from solo_forge import bake_classic
+        metadata["local_tool"] = bake_classic(staging)
         from gait_animation import Gait, Hands, STYLES, SCALE as gait_scale
         with Image.open(SOURCE/"走走灯-三种前进步态设计.png") as design:
             hands = Hands(design)
@@ -897,7 +900,8 @@ def main():
             lines.append("  },")
         lines.append("};")
         (staging/"walklight-frames.js").write_text("\n".join(lines)+"\n", encoding="utf-8")
-        for path in [*("walklight-"+name+".png" for name in files),tool_path,*gait_paths,*thinking_paths,"walklight-frames.js"]:
+        for path in [*("walklight-"+name+".png" for name in files),tool_path,metadata["local_tool"]["image"],
+                     *gait_paths,*thinking_paths,"walklight-frames.js"]:
             dest = OUT/path
             if not dest.is_file() or (staging/path).read_bytes() != dest.read_bytes():
                 (staging/path).replace(dest)

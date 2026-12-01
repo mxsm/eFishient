@@ -18,6 +18,7 @@ namespace EFishientDesktop
             public string Image { get; set; }
             public int[][] Frames { get; set; }
             public float[][] Anchors { get; set; }
+            public float[][] BodyMarks { get; set; }
             public float[][] Lens { get; set; }
             public float StrideLength { get; set; }
             public int[][] TurnFrames { get; set; }
@@ -43,6 +44,7 @@ namespace EFishientDesktop
         {
             internal Bitmap Image;
             internal Frame[] Frames;
+            internal BodyLine? BodyMarks;
             internal double Rate, StopTime;
             internal float Height, Scale, Reach, Above, Below;
             internal bool PingPong, CropBeforeScaling;
@@ -303,6 +305,9 @@ namespace EFishientDesktop
             if (spec.Frames == null || spec.Frames.Length == 0) throw new InvalidDataException("Missing sprite frames: " + state);
             int n = spec.Frames.Length;
             Clip clip = new Clip { Image = image, Frames = new Frame[n] };
+            float[] crown = At(spec.BodyMarks, 0, 2), foot = At(spec.BodyMarks, 1, 2);
+            if (crown != null && foot != null && foot[1] > crown[1])
+                clip.BodyMarks = new BodyLine { Crown = new PointF(crown[0], crown[1]), Foot = new PointF(foot[0], foot[1]) };
             for (int i = 0; i < n; i++)
             {
                 int[] r = spec.Frames[i];
@@ -625,12 +630,15 @@ namespace EFishientDesktop
         private static BodyLine BodyFor(Clip clip, string name, Size size, float stretchY)
         {
             bool wait = name == "waiting";
+            BodyLine marks = clip.BodyMarks ?? new BodyLine {
+                Crown = new PointF(wait ? -15 : name == "local_tool" ? -55 : -50, wait ? -458 : -320),
+                Foot = new PointF(wait ? 11 : -44, -1)
+            };
             float scale = ScaleFor(clip, size.Width, size.Height);
             float x = size.Width * .5f, y = size.Height * .948f - clip.Below * scale;
             return new BodyLine {
-                Foot = new PointF(x + (wait ? 11 : -44) * scale, y - scale * stretchY),
-                Crown = new PointF(x + (wait ? -15 : name == "local_tool" ? -55 : -50) * scale,
-                    y - (wait ? 458 : 320) * scale * stretchY)
+                Foot = new PointF(x + marks.Foot.X * scale, y + marks.Foot.Y * scale * stretchY),
+                Crown = new PointF(x + marks.Crown.X * scale, y + marks.Crown.Y * scale * stretchY)
             };
         }
 

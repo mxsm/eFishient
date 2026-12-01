@@ -17,7 +17,7 @@ HERE = Path(__file__).resolve().parent
 PYTHON_DIR = HERE.parent
 PROJECT = PYTHON_DIR.parent
 sys.path.insert(0, str(PYTHON_DIR))
-from efishient import ASSET_CATALOG, WEB_FILES, WEB_ROOT
+from efishient import ASSET_CATALOG, WEB_FILES, WEB_ROOT, web_source
 
 
 # SHA-256 published at https://www.python.org/downloads/release/python-31410/
@@ -39,7 +39,7 @@ def copy_web_files(destination):
     """Stage the receiver web routes and return the paths to include in a portable ZIP."""
     files = sorted(set(WEB_FILES.values()))
     for relative in files:
-        source = WEB_ROOT / relative
+        source = web_source(WEB_ROOT, relative)
         target = destination / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         if relative == ASSET_CATALOG:
