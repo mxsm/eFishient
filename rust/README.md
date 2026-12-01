@@ -14,12 +14,12 @@
 
 ## 看动作
 
-**右键角色 → 预览动作**，选一组再点动作名，即可在原地重播指定片段。组合动作在「工具 → 边打铁，边举手」。实时模式选「跟随 Codex 会话」恢复，离线模式选「跟随自动展演」。完整包共有 34 个片段。
+**右键角色 → 预览动作**，选一组再点动作名，即可在原地重播指定片段。组合动作在「工具 → 边打铁，边举手」。实时模式选「跟随 Codex 会话」恢复，离线模式选「跟随自动展演」。完整包共有 35 个片段。
 
 | 分组 | 收录的动作 |
 | --- | --- |
 | 步态与折返 | 自然步、背手巡街、摆臂赶路、抬靴探步，各带一段配套收步转身 |
-| 思考 | 每次进入思考时，从九种动作中随机选一种，按片段自身时长循环到本次思考结束。下次独立抽取，可能再次选中同一动作。菜单还可预览托腮呼吸和旧版托腮沉思。 |
+| 思考 | 每次进入思考都重新打乱十种动作，按各自时长依次播放。持续思考时，每轮十种各播一次，下一轮首个动作与上一轮末尾不同。「双左轮转花」以 48 FPS 播放 192 帧，时长四秒。菜单还可预览托腮呼吸和旧版托腮沉思。 |
 | 工具 | 角色停在原地打铁或收发信号，保持停下时的朝向，直到工具动作收尾。恢复行走时从当前位置继续。 |
 | 状态与退场 | 举手提醒、收工坐下、熄灯休息；按离开前的动作选择七种灯芯开花 |
 
@@ -34,7 +34,7 @@
 3. 给新角色一个独立的 `id` 和 `name`。右键角色 → **载入动画包…**，选新 JSON 后立即切换。重新导入相同 ID 会更新这一套；导入失败会保留当前动画。程序只读取本地素材。
 4. 要在下次启动时也能选择新包，把完整包文件夹放进便携版的 `packs`，在 `packs/catalog.txt` 末尾加一行清单的相对路径，例如 `my-character/pack.json`。第一行指定启动外观。
 
-v2 包可以把 `playback.thinking` 写成片段 ID 列表，例如 `["blink", "think_thread", "think_fold"]`。每个 ID 须对应本包 `clips` 中的不同片段。已有包使用阶段对象数组时，仍按其中的 `start`、`cues` 和可选 `period` 编排思考动作。省略此配置或使用空列表时，播放器使用本包的 `slots.waiting`。
+v2 包可以把 `playback.thinking` 写成片段 ID 列表，例如 `["blink", "think_thread", "think_fold"]`。每个 ID 须对应本包 `clips` 中的不同片段。每段按 `frames` 和 `fps` 给出的时长播完，再切换到下一段。单项列表会循环这一个动作。已有包使用阶段对象数组时，仍按其中的 `start`、`cues` 和可选 `period` 编排思考动作。省略此配置或使用空列表时，播放器使用本包的 `slots.waiting`。
 
 五个必需槽为 `working`、`waiting`、`attention`、`stopped`、`offline`。角色包可提供 `tool.local`、`tool.network`、`tool.local.attention` 和 `lifecycle.deleted`。`tool.local.attention` 使用与 `tool.local` 相同的锤击时钟，角色包缺少这个组合片段时会播放 `attention`。普通工具槽缺少片段时使用当前包的工作动作。v1 的思考动作取自 `slots.waiting`。
 
@@ -67,7 +67,7 @@ cargo run --locked --manifest-path rust/Cargo.toml
 .\rust\package.ps1
 ```
 
-点透测试在独立 Windows 桌面创建下层见证窗口。组合动作测试在独立桌面检查锤击相位和两种退出顺序。动画库测试逐项播放 34 个片段，回放测试用 `assets/samples/walklight.json` 和 `assets/packs/brasswing.json` 检查换肤和审批。测试结束后均会关闭各自的角色。完整包的文件已包含在 `assets/packs/walklight/` 中。导出动画包需要 Node、.NET Framework SDK，以及装有 Pillow 和 NumPy 的 Python。在项目根目录运行 `node rust/tools/walklight-art/build.cjs`。
+点透测试在独立 Windows 桌面创建下层见证窗口。组合动作测试在独立桌面检查锤击相位和两种退出顺序。动画库测试逐项播放 35 个片段，回放测试用 `assets/samples/walklight.json` 和 `assets/packs/brasswing.json` 检查换肤和审批。测试结束后均会关闭各自的角色。完整包的文件已包含在 `assets/packs/walklight/` 中。导出动画包需要 Node、.NET Framework SDK，以及装有 Pillow 和 NumPy 的 Python。在项目根目录运行 `node rust/tools/walklight-art/build.cjs`。
 
 「边打铁，边举手」的原始分镜在 `assets/design/walklight-forge-and-attention-reference.png`。四张透明原画收在 `assets/source/forge-attention/`。第 0 帧半握抬手，第 16 帧摊掌蓄力，第 27 帧锤面碰到热铁，第 40 帧回弹。每轮按 36 fps 播放 60 帧。要对照实际播放效果，可打开 `assets/design/walklight-forge-and-attention.gif`。更新原画后运行上述导出命令，再执行 `python rust/tools/walklight-art/test_forge_attention.py` 核对四个姿势、双手和火星时序。
 

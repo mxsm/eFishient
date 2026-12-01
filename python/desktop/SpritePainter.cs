@@ -24,6 +24,7 @@ namespace EFishientDesktop
             public int[][] TurnFrames { get; set; }
             public Dictionary<string, int[]> Actions { get; set; }
             public Dictionary<string, WaitCue[]> Cues { get; set; }
+            public WaitChoice[] Thinking { get; set; }
             public float[][] TurnAnchors { get; set; }
             public double? TurnEntryPhase { get; set; }
             public float ReferenceHeight { get; set; }
@@ -69,6 +70,8 @@ namespace EFishientDesktop
         {
             internal readonly Dictionary<string, Bitmap> Images = new Dictionary<string, Bitmap>();
             internal readonly Dictionary<string, Clip> Clips = new Dictionary<string, Clip>();
+            internal WaitChoice[] Thinking;
+            internal double ThinkingPeriodMs;
             private readonly LinkedList<ScaledFrame> recent = new LinkedList<ScaledFrame>();
             private long bytes;
             private const long Budget = 48 * 1024 * 1024;
@@ -241,7 +244,7 @@ namespace EFishientDesktop
                 foreach (string state in new[] { "working", "waiting", "attention", "stopped", "offline" })
                     LoadClip(result, state, specs[state]);
                 foreach (string variant in new[] { "local_tool", "network_tool", "walk_patrol", "walk_brisk", "walk_scout",
-                    "think_balance", "think_angle", "think_thread", "think_fold" })
+                    "think_balance", "think_angle", "think_thread", "think_fold", "think_dual_revolvers" })
                 {
                     ClipSpec spec;
                     if (!specs.TryGetValue(variant, out spec) || spec == null || String.IsNullOrEmpty(spec.Image)) continue;
@@ -251,6 +254,17 @@ namespace EFishientDesktop
                     catch (NotSupportedException) { } // WIC could not decode this optional texture.
                     catch (ArgumentException) { }
                 }
+                var choices = new List<WaitChoice>();
+                var names = new HashSet<string>();
+                foreach (WaitChoice choice in specs["waiting"].Thinking ?? new WaitChoice[0]) {
+                    if (choice == null || String.IsNullOrEmpty(choice.Action) || Double.IsNaN(choice.Duration) ||
+                        Double.IsInfinity(choice.Duration) || Math.Round(choice.Duration * 1000) <= 0 ||
+                        !(result.Clips.ContainsKey(choice.Action) || (specs["waiting"].Actions != null &&
+                            specs["waiting"].Actions.ContainsKey(choice.Action))) || !names.Add(choice.Action)) continue;
+                    choices.Add(choice);
+                    result.ThinkingPeriodMs += Math.Round(choice.Duration * 1000);
+                }
+                result.Thinking = choices.ToArray();
                 return result;
             }
             catch { result.Dispose(); throw; }
@@ -372,6 +386,56 @@ namespace EFishientDesktop
             public double Duration { get; set; }
         }
 
+        // A card and its walker may paint the same session at different times.
+        // Index each shuffled round by elapsed time, including after a rewind.
+        internal sealed class ThoughtSequence
+        {
+            private uint seed;
+            private long cachedRound;
+            private WaitChoice[] order;
+
+            internal void Begin()
+            {
+                seed = unchecked((uint)Guid.NewGuid().GetHashCode());
+                order = null;
+            }
+
+            private WaitChoice[] Shuffle(WaitChoice[] pool, long round)
+            {
+                uint random = unchecked(seed + (uint)round * 0x9e3779b9u);
+                WaitChoice[] shuffled = (WaitChoice[])pool.Clone();
+                for (int i = shuffled.Length - 1; i > 0; i--) {
+                    random = unchecked(random * 1664525u + 1013904223u);
+                    int j = (int)(((ulong)random * (uint)(i + 1)) >> 32);
+                    WaitChoice swap = shuffled[i]; shuffled[i] = shuffled[j]; shuffled[j] = swap;
+                }
+                return shuffled;
+            }
+
+            internal string At(WaitChoice[] pool, double periodMs, double elapsed, out double progress)
+            {
+                double ms = Math.Max(0, elapsed) * 1000, within = ms % periodMs;
+                long round = pool.Length <= 2 ? 0 : (long)Math.Floor(ms / periodMs);
+                if (order == null || round != cachedRound) {
+                    order = Shuffle(pool, round);
+                    if (round > 0 && order[0].Action == Shuffle(pool, round - 1)[pool.Length - 1].Action) {
+                        WaitChoice swap = order[0]; order[0] = order[1]; order[1] = swap;
+                    }
+                    cachedRound = round;
+                }
+                foreach (WaitChoice item in order) {
+                    double length = Math.Round(item.Duration * 1000);
+                    if (within < length) {
+                        progress = within / length;
+                        return item.Action;
+                    }
+                    within -= length;
+                }
+                progress = 1;
+                return order[order.Length - 1].Action;
+            }
+        }
+
         public sealed class WaitCue : WaitChoice
         {
             public double At { get; set; }
@@ -429,6 +493,7 @@ namespace EFishientDesktop
         internal static bool WaitingIsMoving(double elapsed, double variation)
         {
             if (!Art.IsValueCreated) return false;
+            if (Art.Value.Thinking.Length != 0) return true;
             Clip clip = Art.Value.Clips["waiting"];
             if (clip.Cues == null) return true;
             double progress;
@@ -457,7 +522,7 @@ namespace EFishientDesktop
             return range[0] + (int)Math.Floor((range[1] - range[0]) * amount + .5);
         }
 
-        private static Pose AtTime(string state, Clip clip, double t, bool still, double waitVariation)
+        private static Pose AtTime(string state, Clip clip, double t, bool still, double waitVariation, ThoughtSequence thoughts = null)
         {
             Pose p = new Pose { Index = clip.Poster, ScaleX = 1, ScaleY = 1 };
             if (still) return p;
@@ -475,7 +540,9 @@ namespace EFishientDesktop
                 case "waiting":
                     if (clip.Cues != null) {
                         double progress;
-                        string action = WaitAction(clip, t, waitVariation, out progress);
+                        string action = thoughts != null && Art.Value.Thinking.Length != 0
+                            ? thoughts.At(Art.Value.Thinking, Art.Value.ThinkingPeriodMs, t, out progress)
+                            : WaitAction(clip, t, waitVariation, out progress);
                         if (action != null && action.StartsWith("think_", StringComparison.Ordinal) &&
                             Art.Value.Clips.TryGetValue(action, out p.Thought)) {
                             // These complete performances include their own asymmetric landing.
@@ -654,7 +721,8 @@ namespace EFishientDesktop
                 g.Transform = registration;
         }
 
-        internal static void DrawToolFrame(Graphics g, Rectangle bounds, ToolFrame frame, double waitingSeconds, double waitVariation)
+        internal static void DrawToolFrame(Graphics g, Rectangle bounds, ToolFrame frame, double waitingSeconds, double waitVariation,
+                                           ThoughtSequence thoughts = null)
         {
             if (bounds.Width <= 0 || bounds.Height <= 0) return;
             if (frame.WaitingMix <= 0) {
@@ -666,7 +734,7 @@ namespace EFishientDesktop
                 art.SizeBlendLayers(bounds.Size);
                 Rectangle local = new Rectangle(Point.Empty, bounds.Size);
                 Clip waiting = art.Clips["waiting"];
-                float waitY = (float)AtTime("waiting", waiting, waitingSeconds, false, waitVariation).ScaleY;
+                float waitY = (float)AtTime("waiting", waiting, waitingSeconds, false, waitVariation, thoughts).ScaleY;
                 BodyLine green = BodyFor(art.Clips[frame.Clip], frame.Clip, bounds.Size, 1);
                 BodyLine yellow = BodyFor(waiting, "waiting", bounds.Size, waitY);
                 float progress = (float)frame.WaitingMix;
@@ -680,7 +748,7 @@ namespace EFishientDesktop
                 using (Graphics to = Graphics.FromImage(art.To.Image)) {
                     to.Clear(Color.Transparent);
                     RegisterBody(to, yellow, shared);
-                    DrawSession(to, local, "waiting", waitingSeconds, false, 0, waitVariation);
+                    DrawSession(to, local, "waiting", waitingSeconds, false, 0, waitVariation, thoughts);
                 }
                 // Interpolate premultiplied RGB and alpha together. Two ordinary
                 // half-opacity draws would make even the overlapping body translucent.
@@ -697,7 +765,7 @@ namespace EFishientDesktop
         }
 
         internal static void DrawSession(Graphics g, Rectangle bounds, string state, double seconds, bool still,
-                                         double turn, double waitVariation)
+                                         double turn, double waitVariation, ThoughtSequence thoughts = null)
         {
             if (bounds.Width <= 0 || bounds.Height <= 0) return;
             lock (DrawLock)
@@ -714,7 +782,7 @@ namespace EFishientDesktop
                 double t = double.IsNaN(seconds) || double.IsInfinity(seconds) ? 0 : Math.Min(1e12, Math.Max(0, seconds));
                 if (!still && turn > 0 && state == "working" && clip.Turn == null)
                     clip = Art.Value.Clips["working"];
-                Pose p = AtTime(state, clip, t, still, waitVariation);
+                Pose p = AtTime(state, clip, t, still, waitVariation, thoughts);
                 Clip frames = p.Thought ?? clip;
                 if (!still && turn > 0 && clip.Turn != null) {
                     frames = clip.Turn;

@@ -10,6 +10,7 @@ import build_animation as art
 
 NEAR = (149, 317)
 FAR = (280, 374)
+GRASP_CUFF = (20, 11)  # Wrist joint relative to the centre of the left glove.
 PAD = (110, 44)  # Open palms can extend beyond both sides of the source illustration.
 HAND_SIZE = 136
 ORIGIN = HAND_SIZE // 2
@@ -57,6 +58,13 @@ def glove(style):
             (23, -8, 18, -8, 13, -9), (22, -11, 24, -5, 21, 0),
             (18, 8, 12, 13, 6, 15), (4, 22, -4, 26, -11, 25),
             (-15, 30, -20, 30, -23, 26)]),
+        "grasp": ((27, 13), [
+            (33, 6, 30, -7, 22, -10), (16, -12, 14, -22, 4, -24),
+            (-6, -27, -19, -27, -22, -20), (-25, -15, -18, -11, -12, -10),
+            (-23, -13, -33, -9, -32, -2), (-32, 3, -27, 6, -22, 6),
+            (-28, 7, -29, 14, -22, 17), (-17, 20, -12, 19, -9, 18),
+            (-13, 23, -7, 27, 0, 26), (12, 26, 15, 17, 22, 17),
+            (26, 18, 29, 17, 27, 13)]),
         "ring": ((-22, 25), [
             (-32, 24, -31, 15, -28, 8), (-36, 0, -37, -11, -35, -22),
             (-37, -32, -35, -39, -30, -39), (-25, -39, -24, -29, -22, -25),
@@ -85,6 +93,10 @@ def glove(style):
     elif style == "pinch":
         path((-8, -8), [(1, -15, 8, -16, 14, -10)], None, INK, 3.2)
         path((-14, 1), [(-6, -2, -2, 0, 2, 3)], None, (109, 80, 61), 2.6)
+    elif style == "grasp":
+        path((-20, -15), [(-12, -13, -4, -16, 1, -10)], None, INK, 3.5)
+        path((-24, 5), [(-17, 6, -13, 2, -9, 0)], None, (100, 72, 58), 3)
+        path((-16, 17), [(-11, 17, -6, 13, -3, 10)], None, (128, 93, 70), 2.5)
     else:
         path((5, -19), [(15, -24, 24, -16, 22, -8), (21, 0, 13, 3, 7, 0),
                          (-1, -3, -2, -13, 5, -19)], (0, 0, 0, 0), INK, 4)
@@ -109,7 +121,8 @@ def mix(a, b, f):
 
 
 class ThoughtRig:
-    def __init__(self, sheet):
+    def __init__(self, sheet, pad=PAD):
+        self.pad = pad
         self.base = art.key(sheet, (190, 9, 318, 582))
         donor = art.key(sheet, (152, 636, 346, 595))
         body, _, _, original_hand = art.thought_arm(self.base, donor)
@@ -139,7 +152,7 @@ class ThoughtRig:
             self.rest_hands.append(hand.crop((cx-ORIGIN, cy-ORIGIN, cx+ORIGIN, cy+ORIGIN)))
         self.templates = {}
         for index in range(2):
-            for style in ("palm", "pinch", "ring"):
+            for style in ("palm", "pinch", "ring", "grasp"):
                 g = glove(style)
                 if index:
                     g = g.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
@@ -150,12 +163,12 @@ class ThoughtRig:
         yy, xx = np.indices((HAND_SIZE, HAND_SIZE), dtype=float)
         self.dx, self.dy = xx-ORIGIN, yy-ORIGIN
         self.ray = np.rint(np.arctan2(self.dy, self.dx)*720/math.tau).astype(int) % 720
-        self.size = self.base.width+2*PAD[0], self.base.height+2*PAD[1]
+        self.size = self.base.width+2*pad[0], self.base.height+2*pad[1]
         self.neutral = Image.new("RGBA", self.size)
-        self.neutral.alpha_composite(self.base, PAD)
-        self.anchor = PAD[0]+133, PAD[1]+578
+        self.neutral.alpha_composite(self.base, pad)
+        self.anchor = pad[0]+133, pad[1]+578
         # Lower legs blend from moving housing to motionless boots.
-        band = np.clip((486-(np.arange(self.size[1])-PAD[1]))/53, 0, 1)
+        band = np.clip((486-(np.arange(self.size[1])-pad[1]))/53, 0, 1)
         band = band*band*(3-2*band)
         self.hip_mask = Image.fromarray(np.uint8(np.broadcast_to(band[:, None]*255, self.size[::-1])))
 
@@ -203,17 +216,25 @@ class ThoughtRig:
     def sleeve(self, canvas, center, style, grip, angle, side):
         origin = np.array((253, 293) if side else (69, 311))
         offset = np.array((7, -24) if side else (-29, 15), dtype=float)
-        goal = np.array({"pinch":(-21, 13), "ring":(-17, 19), "palm":(25, 8), "rest":(-29, 15)}[style], float)
+        goal = np.array({"pinch":(-21, 13), "ring":(-17, 19), "grasp":GRASP_CUFF,
+                         "palm":(25, 8), "rest":(-29, 15)}[style], float)
         goal[0] *= -1 if side else 1
         local = mix(offset, goal, grip)
         s, c = math.sin(angle), math.cos(angle)
         wrist = np.array(center) + [c*local[0]-s*local[1], s*local[0]+c*local[1]]
+        if style == "grasp":
+            # Inverting the glove rotation can leave an integer cuff a few ulps
+            # below its pixel edge. Stabilize that edge before stroking the sleeve.
+            wrist = wrist.round(8)
         diff = wrist-origin
         length = max(1, np.linalg.norm(diff))
         normal = np.array([-diff[1], diff[0]])/length * (-1 if side else 1)
         # Flex the elbow as the wrist comes in. Both sides curve away from the case.
         bend = max(15, 48-.26*max(0, length-54))
         elbow = origin+.52*diff + normal*bend
+        if style == "grasp":
+            lowered = origin + .54*diff + (12 if side else -12, max(18, 43-length*.16))
+            elbow = mix(elbow, lowered, grip)
         if side:
             # A far arm reaching around the case keeps its elbow outside the
             # housing. Smooth max avoids a velocity crease at that contact.
@@ -225,7 +246,7 @@ class ThoughtRig:
         spine = np.array(bezier(origin, [(*origin, *bend_in, *bend_in),
                                          (*elbow, *elbow, *bend_out),
                                          (*bend_out, *wrist, *wrist)]))
-        spine += PAD
+        spine += self.pad
         d = ImageDraw.Draw(canvas)
         points = list(map(tuple, spine))
         # Wide hose outline, cool sleeve and understated edge highlight.
@@ -238,9 +259,10 @@ class ThoughtRig:
         d.line(highlight, fill=(65,74,105), width=3, joint="curve")
 
     def render(self, progress, *, hands, gaze=(0,0), closure=(0,0), brow=(0,0),
-               tilt=0, drop=0, between=None, front=None, mouth=0):
+               tilt=0, drop=0, between=None, front=None, mouth=0, rest_blend=.065):
         if progress <= 0 or progress >= 1:
             return self.neutral.copy(), self.anchor
+        pad = self.pad
         head = self.face(gaze, closure, brow, mouth)
         pose = Image.new("RGBA", self.size)
         parts = []
@@ -256,42 +278,42 @@ class ThoughtRig:
         hip_pose = parts[1][1] == "rest" and parts[1][0] == FAR and parts[1][3] == 0
         if not hip_pose:
             self.sleeve(pose, *parts[1], 1)
-        pose.alpha_composite(head, PAD)
+        pose.alpha_composite(head, pad)
         if hip_pose:
-            pose.alpha_composite(self.far_at_hip, PAD)
+            pose.alpha_composite(self.far_at_hip, pad)
         far_xy = parts[1][0]
         emerge = ease((274-far_xy[0])/36)*parts[1][2]
         if emerge:
             over = Image.new("RGBA", self.size)
             self.sleeve(over, *parts[1], 1)
             # Only the outer forearm emerging around the casing crosses in front.
-            xx, yy = far_xy[0]+PAD[0], far_xy[1]+PAD[1]
+            xx, yy = far_xy[0]+pad[0], far_xy[1]+pad[1]
             mask = Image.new("L", self.size)
             ImageDraw.Draw(mask).ellipse((xx-52, yy-37, xx+66, yy+45), fill=round(255*emerge))
             mask = mask.filter(ImageFilter.GaussianBlur(2))
             over.putalpha(Image.fromarray(np.minimum(np.asarray(over.getchannel("A")), np.asarray(mask))))
             pose.alpha_composite(over)
         self.sleeve(pose, *parts[0], 0)
-        if between: between(pose, PAD)
+        if between: between(pose, pad)
         for side in (1, 0):
             if side == 1 and hip_pose:
                 continue
             (cx, cy), style, grip, angle = parts[side]
             hand = self.shaped_glove(side, style, round(64*grip))
-            art.place_rigid(pose, hand, (ORIGIN, ORIGIN), (PAD[0]+cx, PAD[1]+cy), angle)
-        if front: front(pose, PAD)
+            art.place_rigid(pose, hand, (ORIGIN, ORIGIN), (pad[0]+cx, pad[1]+cy), angle)
+        if front: front(pose, pad)
         if tilt or drop:
             ang = math.radians(tilt)
             s,c = math.sin(ang),math.cos(ang)
-            px,py=PAD[0]+143, PAD[1]+438
+            px,py=pad[0]+143, pad[1]+438
             upper = pose.transform(self.size, Image.Transform.AFFINE,
                                    (c, s, px-c*px-s*(py+drop), -s, c, py+s*px-c*(py+drop)), art.RESAMPLE)
             pose = Image.composite(upper, pose, self.hip_mask)
         # Replace minute reconstruction differences at the join while the
         # original and articulated pose still coincide. All large moves follow.
-        join = ease(min(progress, 1-progress)/.065)
+        join = ease(min(progress, 1-progress)/rest_blend)
         if join < 1:
-            upper_area = (0, 0, self.size[0], PAD[1]+486)
+            upper_area = (0, 0, self.size[0], pad[1]+486)
             neutral = self.neutral.crop(upper_area).convert("RGBa")
             painted = pose.crop(upper_area).convert("RGBa")
             pose.paste(Image.blend(neutral, painted, join).convert("RGBA"), (0, 0))

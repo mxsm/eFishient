@@ -429,9 +429,9 @@ mod tests {
         let mut registry = LiveSessions::default();
         let waiting = row("id", "a", "waiting", "", "", 40.0);
         registry.apply(&snapshot(std::slice::from_ref(&waiting), &[]), 100.0);
-        let choice = registry.sessions["id"].motion.thinking_choice();
+        let choice = registry.sessions["id"].motion.thinking_seed();
         registry.apply(&snapshot(std::slice::from_ref(&waiting), &[]), 100.5);
-        assert_eq!(registry.sessions["id"].motion.thinking_choice(), choice);
+        assert_eq!(registry.sessions["id"].motion.thinking_seed(), choice);
         registry.disconnect(101.0);
         assert_eq!(registry.sessions["id"].state, "offline");
         // Delayed older snapshot must not overturn the disconnect.
@@ -439,7 +439,7 @@ mod tests {
         assert_eq!(registry.sessions["id"].state, "offline");
         registry.apply(&snapshot(std::slice::from_ref(&waiting), &[]), 103.0);
         assert_eq!(registry.sessions["id"].motion.slot_seconds(), 43.0);
-        assert_eq!(registry.sessions["id"].motion.thinking_choice(), choice);
+        assert_eq!(registry.sessions["id"].motion.thinking_seed(), choice);
 
         registry.disconnect(104.0);
         let mut later_wait = waiting;

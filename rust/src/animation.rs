@@ -1,6 +1,7 @@
 //! Optional, data-driven performances layered over the five-state session clock.
 use crate::motion::Motion;
 use serde::Deserialize;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
 
 #[derive(Debug, Default, Deserialize)]
@@ -8,6 +9,8 @@ use std::collections::{BTreeMap, HashSet};
 pub struct Playback {
     gaits: Vec<Gait>,
     thinking: Thinking,
+    #[serde(skip)]
+    thought_order: RefCell<ThoughtOrder>,
     departures: BTreeMap<String, String>,
     settles: BTreeMap<String, String>,
 }
@@ -68,36 +71,61 @@ fn smooth(x: f64) -> f64 {
 
 const MAX_GAITS: usize = 64;
 
-/// A deterministic shuffle bag per session. The bounded array avoids allocations
-/// in the render loop and allows replaying or seeking to any bout independently.
-fn permutation(seed: u32, bag: u64, length: usize) -> [usize; MAX_GAITS] {
-    let mut state = bag.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ u64::from(seed);
-    let mut order = std::array::from_fn(|i| i);
-    for i in (1..length).rev() {
-        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut value = state;
-        value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        value ^= value >> 31;
-        order.swap(i, (value % (i as u64 + 1)) as usize);
+const SHUFFLE_STEP: u64 = 0x9e37_79b9_7f4a_7c15;
+
+fn draw_index(state: &mut u64, length: usize) -> usize {
+    *state = state.wrapping_add(SHUFFLE_STEP);
+    let mut value = *state;
+    value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    ((value ^ (value >> 31)) % length as u64) as usize
+}
+
+/// Recreate any round directly, including the handover from the previous round.
+fn shuffle_round(order: &mut [usize], seed: u64, round: u64) {
+    for (i, slot) in order.iter_mut().enumerate() {
+        *slot = i;
     }
-    order
+    if order.len() == 2 {
+        order.rotate_left((seed & 1) as usize);
+        return;
+    }
+    let round_seed = |n: u64| n.wrapping_mul(SHUFFLE_STEP) ^ seed;
+    let mut state = round_seed(round);
+    for i in (1..order.len()).rev() {
+        order.swap(i, draw_index(&mut state, i + 1));
+    }
+    // The first Fisher–Yates draw fixes the last item. Swapping the first
+    // two leaves that last item intact for the next round's boundary check.
+    if order.len() >= 3
+        && round > 0
+        && order[0] == draw_index(&mut round_seed(round - 1), order.len())
+    {
+        order.swap(0, 1);
+    }
 }
 
 fn gait_index(seed: u32, bout: u64, length: usize) -> usize {
-    if length == 1 {
-        return 0;
+    let mut order = [0; MAX_GAITS];
+    shuffle_round(&mut order[..length], u64::from(seed), bout / length as u64);
+    order[(bout % length as u64) as usize]
+}
+
+#[derive(Debug, Default)]
+struct ThoughtOrder {
+    round: Option<(u64, u64)>,
+    indices: Vec<usize>,
+}
+
+impl ThoughtOrder {
+    fn for_round(&mut self, seed: u64, round: u64, count: usize) -> &[usize] {
+        if self.round != Some((seed, round)) {
+            self.indices.resize(count, 0);
+            shuffle_round(&mut self.indices, seed, round);
+            self.round = Some((seed, round));
+        }
+        &self.indices
     }
-    if length == 2 {
-        return ((bout & 1) ^ u64::from(seed & 1)) as usize;
-    }
-    let bag = bout / length as u64;
-    let position = (bout % length as u64) as usize;
-    let mut order = permutation(seed, bag, length);
-    if position < 2 && bag > 0 && order[0] == permutation(seed, bag - 1, length)[length - 1] {
-        order.swap(0, 1);
-    }
-    order[position]
 }
 
 impl Playback {
@@ -256,11 +284,23 @@ impl Playback {
                         if clips.is_empty() {
                             return None;
                         }
-                        let index = (motion.thinking_choice() % clips.len() as u64) as usize;
-                        let clip = &clips[index];
-                        let seconds = duration(clip)?;
-                        let phase = (age - settle_time).rem_euclid(seconds) / seconds;
-                        return Some((clip, phase));
+                        // A whole round has the same length in every order. Seek
+                        // straight to it when a session is first seen mid-wait.
+                        let period = clips.iter().map(|id| duration(id)).sum::<Option<f64>>()?;
+                        let elapsed = age - settle_time;
+                        let round = (elapsed / period).floor() as u64;
+                        let mut time = elapsed % period;
+                        let mut cache = self.thought_order.borrow_mut();
+                        let order = cache.for_round(motion.thinking_seed(), round, clips.len());
+                        for (position, &index) in order.iter().enumerate() {
+                            let clip = &clips[index];
+                            let seconds = duration(clip)?;
+                            if time < seconds || position + 1 == order.len() {
+                                return Some((clip, (time / seconds).min(1.0)));
+                            }
+                            time -= seconds;
+                        }
+                        return None;
                     }
                     Thinking::Scheduled(stages) => stages,
                 };
@@ -410,7 +450,7 @@ mod tests {
     }
 
     #[test]
-    fn original_pack_loops_one_of_nine_thoughts_per_wait_and_uses_all_four_turns() {
+    fn original_pack_shuffles_every_thought_during_a_wait_and_uses_all_four_turns() {
         let manifest: serde_json::Value =
             serde_json::from_str(include_str!("../../assets/packs/walklight/pack.json")).unwrap();
         let p: Playback = serde_json::from_value(manifest["playback"].clone()).unwrap();
@@ -431,6 +471,7 @@ mod tests {
                 "think_angle",
                 "think_thread",
                 "think_fold",
+                "think_dual_revolvers",
             ])
         );
         let mut turns = HashSet::new();
@@ -440,14 +481,32 @@ mod tests {
             m.set_position(1.0, 0.4);
             turns.insert(p.select(&m, |_| None).unwrap().0);
             m.apply(&Action::Wait);
-            let (clip, phase) = p.select(&m, |_| Some(2.0)).unwrap();
-            assert!(clips.iter().any(|id| id == clip));
-            assert_eq!(phase, 0.0);
-            for (seconds, phase) in [(0.5, 0.25), (1.5, 0.0), (7200.5, 0.25)] {
+            let duration = |id: &str| {
+                let c = &manifest["clips"][id];
+                Some(c["frames"].as_array()?.len() as f64 / c["fps"].as_f64()?)
+            };
+            let mut previous = None;
+            let mut start = 0.0;
+            for _ in 0..3 {
+                let mut played = HashSet::new();
+                for _ in clips {
+                    m.sync_observed_age(start + 0.000_001);
+                    let (clip, phase) = p.select(&m, duration).unwrap();
+                    assert!(phase < 0.000_01);
+                    assert!(played.insert(clip));
+                    assert_ne!(previous, Some(clip));
+                    let seconds = duration(clip).unwrap();
+                    m.sync_observed_age(start + seconds / 2.0);
+                    assert!((p.select(&m, duration).unwrap().1 - 0.5).abs() < 1e-9);
+                    previous = Some(clip);
+                    start += seconds;
+                }
+                assert_eq!(played.len(), clips.len());
                 m.observe(crate::motion::Observation::Waiting);
-                m.advance(seconds, |_| (4.7, true));
-                assert_eq!(p.select(&m, |_| Some(2.0)), Some((clip, phase)));
             }
+            m.apply(&Action::Attention);
+            assert!(p.select(&m, duration).is_none());
+            m.apply(&Action::Resume);
         }
         assert_eq!(
             turns,
@@ -458,5 +517,43 @@ mod tests {
                 "turn_walk_scout"
             ])
         );
+    }
+
+    #[test]
+    fn mixed_duration_thoughts_switch_at_the_boundary_and_seek_without_replaying() {
+        for count in [1, 2, 65] {
+            let ids: Vec<_> = (1..=count).map(|n| n.to_string()).collect();
+            let playback: Playback = serde_json::from_value(json!({"thinking": ids})).unwrap();
+            let seconds = |id: &str| id.parse::<f64>().ok();
+            let mut m = Motion::new();
+            let mut start = 0.0;
+            let mut last = None;
+            for _ in 0..2 {
+                let mut seen = HashSet::new();
+                for _ in 0..count {
+                    m.sync_observed_age(start);
+                    let (id, phase) = playback.select(&m, seconds).unwrap();
+                    assert_eq!(phase, 0.0);
+                    assert!(seen.insert(id));
+                    if count > 1 {
+                        assert_ne!(last, Some(id));
+                    }
+                    let length = seconds(id).unwrap();
+                    m.sync_observed_age(start + length - 0.25);
+                    assert_eq!(
+                        playback.select(&m, seconds),
+                        Some((id, (length - 0.25) / length))
+                    );
+                    last = Some(id);
+                    start += length;
+                }
+            }
+            m.sync_observed_age(7200.5);
+            let sought = playback.select(&m, seconds).unwrap();
+            m.sync_observed_age(0.0);
+            assert_eq!(playback.select(&m, seconds).unwrap().1, 0.0);
+            m.advance(7200.5, |_| (1.0, true));
+            assert_eq!(playback.select(&m, seconds), Some(sought));
+        }
     }
 }

@@ -122,6 +122,53 @@
     return null;
   }
 
+  function shuffledThoughts(spec, previous) {
+    const names = new Set();
+    const pool = Array.isArray(spec?.thinking) && spec.thinking.filter(({action, duration}) => {
+      if (names.has(action) || !Number.isFinite(duration) || Math.round(duration * 1000) <= 0 ||
+          !(spec.actions?.[action] || window.WalklightFrames[action]?.frames?.length)) return false;
+      names.add(action);
+      return true;
+    });
+    if (!pool?.length) return null;
+    const seed = Math.floor(Math.random() * 0x100000000);
+    const period = pool.reduce((sum, choice) => sum + Math.round(choice.duration * 1000), 0);
+    const cache = [];
+    function shuffle(round) {
+      // A round contains each gesture once, so a late snapshot or a clock
+      // rewind can find its round directly without replaying earlier choices.
+      let random = (seed + Math.imul(round, 0x9e3779b9)) >>> 0;
+      const order = pool.slice();
+      for (let i = order.length - 1; i > 0; i--) {
+        random = (Math.imul(random, 1664525) + 1013904223) >>> 0;
+        const j = Math.floor(random / 0x100000000 * (i + 1));
+        [order[i], order[j]] = [order[j], order[i]];
+      }
+      return order;
+    }
+    function orderFor(round) {
+      if (pool.length <= 2) round = 0; // Two different choices can only alternate.
+      const slot = round % 2;
+      if (cache[slot]?.round === round) return cache[slot].order;
+      const order = shuffle(round);
+      const avoid = round ? shuffle(round - 1).at(-1).action : previous;
+      if (order.length > 1 && order[0].action === avoid) [order[0], order[1]] = [order[1], order[0]];
+      cache[slot] = {round, order};
+      return order;
+    }
+    return t => {
+      const ms = Math.max(0, t) * 1000;
+      let within = ms % period;
+      const order = orderFor(Math.floor(ms / period));
+      for (const {action, duration} of order) {
+        const length = Math.round(duration * 1000);
+        if (within < length) return {action, progress:within / length};
+        within -= length;
+      }
+      return {action:order.at(-1).action, progress:1};
+    };
+  }
+
   function thinkingFrame(spec, gesture) {
     const name = gesture?.action, range = spec.actions?.[name];
     if (!range || range[0] < 0 || range[1] < range[0] || range[1] >= spec.frames.length) return spec.poster || 0;
@@ -228,6 +275,7 @@
     let facing = options.facing === "left" ? "left" : "right";
     canvas.dataset.walklightFacing = facing;
     let waitingSince = 0, sample = null;
+    let thoughtAt = null;
     let state, clipName, clip = null, ticket = 0, elapsed = 0;
     let activeGait, lastGait, gaitBag = [];
     let paused = false, disposed = false, showPoster = false;
@@ -289,7 +337,7 @@
       let gesture = null;
       if (state === "waiting" && !poster && clip.spec.cues) {
         gesture = sample ? {action:sample.name, progress:clamp(time / sample.duration, 0, 1)} :
-          thinkingGesture(clip.spec, time, variation);
+          thoughtAt ? thoughtAt(time) : thinkingGesture(clip.spec, time, variation);
       }
       const p = choreography(state, time, clip, poster, variation, gesture);
       const artwork = prepareThought(gesture?.action)?.clip || clip;
@@ -354,7 +402,10 @@
         if (!sample) elapsed = Math.max(0, (now - waitingSince) / 1000);
         else if (!sample.loading && previous !== null) {
           elapsed += clamp((now - previous) / 1000, 0, .04);
-          if (elapsed >= sample.duration + .12) { sample = null; waitingSince = now; elapsed = 0; }
+          if (elapsed >= sample.duration + .12) {
+            thoughtAt = shuffledThoughts(clip.spec, sample.name);
+            sample = null; waitingSince = now; elapsed = 0;
+          }
         }
       }
       else if (previous !== null) elapsed += Math.max(0, now - previous) / 1000;
@@ -386,9 +437,9 @@
       }
       let waitingAtRest = false;
       if (state === "waiting" && clip.spec.cues && !sample) {
-        const nextGesture = thinkingGesture(clip.spec, elapsed + 1.1, variation);
+        const nextGesture = thoughtAt ? thoughtAt(elapsed + 1.1) : thinkingGesture(clip.spec, elapsed + 1.1, variation);
         prepareThought(nextGesture?.action);
-        waitingAtRest = !thinkingGesture(clip.spec, elapsed, variation);
+        waitingAtRest = !thoughtAt && !thinkingGesture(clip.spec, elapsed, variation);
       }
       const resting = state === "offline" || waitingAtRest;
       const end = state === "stopped" && elapsed >= clip.stopTime;
@@ -437,6 +488,7 @@
       if (next === "waiting" && !reportedWaiting) {
         waitBout = (waitBout + 1) % 3;
         variation = (sessionSeed + waitBout / 3) % 1;
+        thoughtAt = shuffledThoughts(window.WalklightFrames?.waiting);
       }
       reportedWaiting = next === "waiting";
     }
@@ -502,8 +554,13 @@
       const age = Math.max(0,(performance.now()-finish.waitingAt)/1000);
       setState("waiting",age);
     }
-    function setSnapshot(next, initialAge = 0, toolKind = "", observation = "") {
+    function setSnapshot(next, initialAge = 0, toolKind = "", observation = "", newWait = false) {
       if (disposed || !states.includes(next)) return;
+      if (newWait && next === "waiting") {
+        reportedWaiting = false;
+        setState(next, initialAge, toolKind, true);
+        return;
+      }
       observeWaiting(next);
       const recent = next === "working" && observation === "recent_tool";
       const visual = visualFor(next,toolKind);
@@ -568,7 +625,8 @@
         if (!art && !spec.actions?.[name]) { options.onThoughtUnavailable?.(name); return; }
         const optionsForPreview = Object.values(spec.cues).flatMap(cues =>
           cues.flatMap(cue => [cue, ...(cue.choices || []), cue.once]));
-        const selected = optionsForPreview.find(choice => choice?.action === name);
+        const selected = spec.thinking?.find(choice => choice.action === name) ||
+          optionsForPreview.find(choice => choice?.action === name);
         const duration = selected?.duration || (name === "stretch" ? 3.8 : 2.2);
         const request = sample = {name, duration, loading:!!art && !art.clip};
         elapsed = media.matches ? duration * .58 : 0;

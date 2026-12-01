@@ -17,6 +17,7 @@ namespace EFishientDesktop
         private readonly FontFamily family = new FontFamily("Microsoft YaHei UI");
         private readonly double cadence, pathSeed;
         internal double WaitVariation { get; set; }
+        internal SpritePainter.ThoughtSequence Thoughts { get; set; }
         private readonly SessionFacing heading;
         private readonly WalkGaits gaits;
         private string walkClip;
@@ -523,9 +524,9 @@ namespace EFishientDesktop
                 SpritePainter.ApplyFacing(g, art, facing);
                 if (!spriteFailed) {
                     try {
-                        if (!poster && displayedTool.Clip != null) SpritePainter.DrawToolFrame(g, art, displayedTool, pose, WaitVariation);
+                        if (!poster && displayedTool.Clip != null) SpritePainter.DrawToolFrame(g, art, displayedTool, pose, WaitVariation, Thoughts);
                         else SpritePainter.DrawSession(g, art, visual == "working" ? walkClip ?? "working" : visual,
-                            ArtworkTime() + stepOffset, poster, turn, WaitVariation);
+                            ArtworkTime() + stepOffset, poster, turn, WaitVariation, Thoughts);
                     }
                     catch (Exception) { spriteFailed = true; }
                 }

@@ -12,6 +12,11 @@ const destination = path.join(project, "assets", "packs", "walklight");
 const context = { window: {} };
 vm.runInNewContext(fs.readFileSync(path.join(art, "walklight-frames.js"), "utf8"), context);
 const specs = context.window.WalklightFrames;
+const dualRevolvers = "think_dual_revolvers";
+const dualFps = specs[dualRevolvers].fps;
+const thoughts = specs.waiting.thinking;
+// The classic player shares the finished atlas. Generate it directly below.
+delete specs[dualRevolvers];
 const names = {
     working: "自然步", walk_patrol: "背手巡街", walk_brisk: "摆臂赶路", walk_scout: "抬靴探步",
     waiting: "托腮呼吸", legacy_ponder: "托腮沉思", blink: "托腮眨眼", glance: "抬眼思索",
@@ -25,7 +30,7 @@ const slots = {
 };
 const playback = {
     gaits: [],
-    thinking: ["blink", "glance", "tap", "temple", "stretch", "think_balance", "think_angle", "think_thread", "think_fold"],
+    thinking: thoughts.map(choice => choice.action),
     departures: {},
     settles: {},
 };
@@ -56,14 +61,12 @@ add("offline", names.offline, "offline", 106, 20, true);
 add("waiting", names.waiting, "waiting", 47, 10, true);
 
 // Give the legacy painter fixed cue times to render each clip on its own.
-const durations = {
-    blink: .32, glance: 3.15, tap: 2, temple: 3.8, stretch: 3.8,
-    think_balance: 2.4, think_angle: 2.6, think_thread: 3.4, think_fold: 4.2, legacy_ponder: 2.2,
-};
 specs.waiting.actions.legacy_ponder = [0, 12];
 specs.waiting.cues = { intro: [], middle: [], long: [] };
+const cueTakes = thoughts.filter(choice => choice.action !== dualRevolvers);
+cueTakes.push({ action: "legacy_ponder", duration: 2.2 });
 let at = 0;
-for (const [key, duration] of Object.entries(durations)) {
+for (const {action: key, duration} of cueTakes) {
     const count = specs[key]?.frames.length || Math.ceil(duration * 30) + 1;
     specs.waiting.cues.middle.push({ at, jitter: 0, action: key, duration });
     // Keep the last sample inside its cue to preserve the actor's landing frame.
@@ -113,6 +116,10 @@ try {
     result.push(reel);
     slots[combinedSlot] = combined;
     playback.departures[combinedSlot] = playback.departures.attention;
+    const revolverGenerator = path.join(project, "concepts", "source", "dual_revolvers.py");
+    const revolverAtlas = JSON.parse(execFileSync("python", ["-B", revolverGenerator, temp], { encoding: "utf8" }));
+    result.push(revolverAtlas);
+    add(dualRevolvers, "双左轮转花", "waiting", revolverAtlas.frames.length, dualFps, false);
     const pages = [], clips = {};
     let decodedBytes = 0;
     for (const [i, take] of takes.entries()) {
@@ -128,7 +135,7 @@ try {
             take.source === "waiting" ? "思考" : "状态";
         clips[name] = { label: take.label, group, page: i, frames, fps: take.fps, loop: take.loop };
     }
-    if (decodedBytes > 384 * 1024 * 1024) throw Error("Decoded pack exceeds 384 MiB: " + decodedBytes);
+    if (decodedBytes > 416 * 1024 * 1024) throw Error("Decoded pack exceeds 416 MiB: " + decodedBytes);
     fs.mkdirSync(destination, { recursive: true });
     for (const page of pages) fs.copyFileSync(path.join(temp, page.atlas), path.join(destination, page.atlas));
     const pack = { schemaVersion: 2, id: "walklight-full", name: "走走灯 · 完整动画", pages, slots, clips, playback };

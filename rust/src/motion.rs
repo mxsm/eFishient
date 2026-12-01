@@ -8,7 +8,7 @@ pub const STOPPED_TIMEOUT: f64 = 60.0;
 pub const TOOL_LOCAL: &str = "tool.local";
 pub const TOOL_LOCAL_ATTENTION: &str = "tool.local.attention";
 
-fn draw_thinking_choice() -> u64 {
+fn draw_thinking_seed() -> u64 {
     RandomState::new().hash_one(())
 }
 
@@ -77,7 +77,7 @@ pub struct Motion {
     session_seed: u32,
     walks_started: u64,
     waits_started: u64,
-    thinking_choice: u64,
+    thinking_seed: u64,
     phase: f64,
     completed_cycle: bool,
     finishing_tool: bool,
@@ -109,7 +109,7 @@ impl Motion {
             session_seed: seed,
             walks_started: 0,
             waits_started: 1,
-            thinking_choice: draw_thinking_choice(),
+            thinking_seed: draw_thinking_seed(),
             phase: 0.0,
             completed_cycle: false,
             finishing_tool: false,
@@ -160,8 +160,8 @@ impl Motion {
             .fract()
     }
 
-    pub fn thinking_choice(&self) -> u64 {
-        self.thinking_choice
+    pub fn thinking_seed(&self) -> u64 {
+        self.thinking_seed
     }
 
     /// A transport interruption can hide a wait while its original clock keeps running.
@@ -304,7 +304,7 @@ impl Motion {
         if self.playing != slot {
             self.change_slot(slot);
             if slot == "waiting" {
-                self.thinking_choice = draw_thinking_choice();
+                self.thinking_seed = draw_thinking_seed();
             }
         }
     }
@@ -364,7 +364,7 @@ impl Motion {
                     self.slot_seconds = 0.0;
                     if matches!(action, Action::Begin) && self.playing == "waiting" {
                         self.previous = "offline";
-                        self.thinking_choice = draw_thinking_choice();
+                        self.thinking_seed = draw_thinking_seed();
                     }
                     self.completed_cycle = false;
                 }
@@ -623,23 +623,23 @@ mod tests {
     }
 
     #[test]
-    fn each_wait_keeps_its_choice_until_the_next_wait_or_turn() {
+    fn each_wait_keeps_its_shuffle_seed_until_the_next_wait_or_turn() {
         let mut m = Motion::for_session("one-session");
         let mut fresh_wait = false;
         let mut fresh_turn = false;
         for _ in 0..8 {
-            let previous = m.thinking_choice();
+            let previous = m.thinking_seed();
             m.apply(&Action::Working);
             m.apply(&Action::Wait);
-            let choice = m.thinking_choice();
+            let choice = m.thinking_seed();
             fresh_wait |= choice != previous;
             m.advance(180.0, clock);
             m.apply(&Action::Wait);
             m.apply(&Action::SwitchPack);
-            assert_eq!(m.thinking_choice(), choice);
+            assert_eq!(m.thinking_seed(), choice);
 
             m.apply(&Action::Begin);
-            fresh_turn |= m.thinking_choice() != choice;
+            fresh_turn |= m.thinking_seed() != choice;
         }
         assert!(fresh_wait && fresh_turn);
     }
