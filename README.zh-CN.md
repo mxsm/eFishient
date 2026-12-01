@@ -16,7 +16,7 @@ Rust 桌面版默认接入 10 种 Codex Hook。接收器按会话汇总正在运
 
 | Codex Hook | 触发时机与接收事件 | 桌面上看到的动作 |
 | --- | --- | --- |
-| `UserPromptSubmit`、`SubagentStart` | 提交新提示词或启动子 Agent → `begin` | 新回合还没有工具运行时，亮黄灯思考。每次进入思考，从九种动作中选一种循环，例如托腮眨眼、抬眼思索。 |
+| `UserPromptSubmit`、`SubagentStart` | 提交新提示词或启动子 Agent → `begin` | 新回合还没有工具运行时，亮黄灯思考。思考期间按随机顺序轮换十种动作，包括托腮眨眼和双左轮转花。 |
 | `PreModelRequest` | 即将请求模型 → `waiting`。后台上下文压缩会被过滤。 | 等模型回复时保持黄灯。若仍有工具运行或审批待处理，继续显示相应动作。 |
 | `PreToolUse` | 普通工具开始 → `tool_start` | 本地命令、文件修改（如 `exec_command`、`apply_patch`）让角色原地打铁。网页搜索、抓取（如 `web.run`）让它原地发报、接收回波。工具类别未知时，亮绿灯走路。 |
 | `PreToolUse`、`PostToolUse` | 进入或结束被动等待（如 `wait_agent`、`wait_threads`、`sleep`）→ `waiting` | 只有等待时，角色亮黄灯思考。 |
@@ -60,7 +60,7 @@ Rust 桌面版默认接入 10 种 Codex Hook。接收器按会话汇总正在运
 <details>
 <summary>黄灯思考与手动预览</summary>
 
-每次进入思考状态，eFishient 从这九个动作中选一个循环播放。
+每次开始思考，eFishient 都会把下面十种动作打乱顺序。一个动作播完才接下一个。如果还在思考，十种播完后会重新打乱，前后两个动作总是不同。
 
 | 托腮眨眼 | 抬眼思索 | 轻点脸颊 |
 | :---: | :---: | :---: |
@@ -73,6 +73,10 @@ Rust 桌面版默认接入 10 种 Codex Hook。接收器按会话汇总正在运
 | 换个角度 | 理顺线头 | 把难题折小 |
 | :---: | :---: | :---: |
 | ![换个角度](assets/design/walklight-actions/think_angle.png) | ![理顺线头](assets/design/walklight-actions/think_thread.png) | ![把难题折小](assets/design/walklight-actions/think_fold.png) |
+
+| 双左轮转花 · [动作分镜](assets/design/walklight-dual-revolvers-storyboard.md) |
+| :---: |
+| ![走走灯双臂停稳，双手反向转动左轮，收势后各朝一侧先后开火，两缕枪烟逐渐消散](assets/design/walklight-actions/think_dual_revolvers.gif) |
 
 右键菜单还可以预览这两个托腮动作。
 

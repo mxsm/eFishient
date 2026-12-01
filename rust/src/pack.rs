@@ -18,7 +18,7 @@ const DELETED: &str = "lifecycle.deleted";
 const MANIFEST_LIMIT: u64 = 1024 * 1024;
 const PNG_FILE_LIMIT: u64 = 48 * 1024 * 1024;
 const PAGE_LIMIT: u64 = 64 * 1024 * 1024;
-const PACK_LIMIT: u64 = 384 * 1024 * 1024;
+const PACK_LIMIT: u64 = 416 * 1024 * 1024;
 const MAX_PAGES: usize = 64;
 
 #[derive(Deserialize)]

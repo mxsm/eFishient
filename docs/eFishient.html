@@ -147,7 +147,7 @@ python efishient.py send detach
 <p>接收器默认监听 <code>127.0.0.1:8765</code>。升级时如果该端口仍有旧版 StackLamp，桌面程序会并行启动新版到 <code>127.0.0.1:8766</code>。同一套 Codex Hook 会把事件送到两者，可在<a href="http://127.0.0.1:8766/#console">升级期间的本机面板</a>查看。Hook 转发来源、会话、事件和必要的调用标识。提示词、命令正文、工具结果及对话文件都不用传。状态保存在内存里，重新启动后从熄灯开始。长任务默认连续 <strong>15 分钟</strong>没有事件即过期。只有能确认任务仍存活的 SDK 或包装器才应主动发 <code>heartbeat</code>。已知有长时间静默编译时可用 <code>python efishient.py serve --ttl 3600</code>。</p>
 <p>只看本机的 Codex 会话时，用 <code>python efishient.py serve --source codex --follow-codex</code> 启动接收器。它结合本机回合索引与当前回合的工具调用记录，按调用 ID 配对开始与返回。原生 Hook 继续报告审批和结束。部分桌面调用先只公开统一入口 <code>exec</code>，此时角色亮绿灯走路。有些联网工具直到返回才公开类别，角色随后用收发动作收尾。桌面版连接旧接收器时，会用随包解释器在本机补读运行状态。要略过负责看灯的聊天，可追加 <code>--exclude-session &lt;会话 ID&gt;</code>。</p>
 <p>每个会话都有一个带标题的「走走灯」。普通工作时角色迈步走路。工具类别尚在识别时，角色继续走，卡片显示「工具执行中」。终端和文件工具运行时，角色停步打铁。网页搜索和抓取会让它调节天线、收发信号。等待时亮黄灯托腮，需要确认时站住举手、红灯慢闪。收到回合结束信号后，它坐下举起对勾，红灯常亮。离线时三盏灯熄灭。<a href="assets/classic/走走灯-五态动画.html#long-local">预览持续执行</a></p>
-<p>在“选择会话”里勾选要看的角色，浏览器会记住选择。隐藏会话只影响网页显示，接收器和 USB 实体灯仍跟踪所有会话。可切到“演示”手动试五种姿势。移动项目时请保留同目录的 <code>assets/classic</code> 资源目录。</p>
+<p>在“选择会话”里勾选要看的角色，浏览器会记住选择。隐藏会话只影响网页显示，接收器和 USB 实体灯仍跟踪所有会话。可切到“演示”手动试五种姿势。每次亮黄灯思考，走走灯会以随机顺序轮换十种动作。双左轮、折纸、眨眼等动作各播完一次后，再重新打乱顺序。可以在<a href="assets/classic/走走灯-五态动画.html#thinking">黄灯动作预览</a>中点选「双左轮转花」。移动项目时请保留同目录的 <code>assets</code> 资源目录。</p>
 <h3>在 Windows 11 锁屏上查看状态</h3>
 <p>微软要求本地侧载的小组件开启「开发人员模式」才能在系统宿主里测试。安装助手的只读检查会分别报告组件注册状态和开发人员模式，整机设置由用户控制。<a href="https://github.com/microsoft/WindowsAppSDK-Samples/tree/main/Samples/Widgets#widgetprovider-app-distribution">微软小组件分发说明</a></p>
 <p>右键桌面角色，打开「锁屏状态卡」，安装小组件并勾选「发布所选会话数量」。从同一菜单打开 Windows 锁屏设置，在「小组件 → 添加小组件」中选择「eFishient · Codex 状态」。首次安装本地开发包需要 Windows 管理员确认。</p>
@@ -440,7 +440,12 @@ python usb_lamp.py --port COM7
     let actor = actors.get(host);
     const kind = state === "working" ? entry?.tool_kind : undefined;
     const observation = entry?.observation;
-    if (actor && actor.state === state && actor.toolKind === kind && actor.observation === observation) return;
+    const newWait = state === "waiting" && actor?.state === "waiting" &&
+      actor.turn && entry?.turn && actor.turn !== entry.turn;
+    if (actor && !newWait && actor.state === state && actor.toolKind === kind && actor.observation === observation) {
+      if (entry?.turn) actor.turn = entry.turn;
+      return;
+    }
     const initialAge = entry?.state_age ?? ((!actor || actor.state === "offline") ? entry?.age : 0);
     if (!actor) {
       host.dataset.ready = "false";
@@ -462,8 +467,9 @@ python usb_lamp.py --port COM7
     actor.state = state;
     actor.toolKind = kind;
     actor.observation = observation;
+    if (entry?.turn) actor.turn = entry.turn;
     actor.player?.setPaused(freeze || reduced.matches || !actor.inView);
-    if (entry) actor.player?.setSnapshot(state, initialAge, kind, observation);
+    if (entry) actor.player?.setSnapshot(state, initialAge, kind, observation, newWait);
     else actor.player?.setState(state);
   }
   function removeActor(host) {

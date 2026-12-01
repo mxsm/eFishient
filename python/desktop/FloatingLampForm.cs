@@ -689,6 +689,7 @@ namespace EFishientDesktop
                     view.Walker.SetWorkingArea(Screen.FromRectangle(view.Walker.Bounds).WorkingArea);
                 }
                 view.Walker.WaitVariation = view.WaitVariation;
+                view.Walker.Thoughts = view.Thoughts;
                 view.Walker.UpdateToolSession(view.Title, view.State, view.ToolKind);
                 view.Walker.PosterWhilePaused = view.PosterWhilePaused;
                 if (!view.Walker.Visible) view.Walker.Show();
@@ -699,8 +700,8 @@ namespace EFishientDesktop
         {
             bool newTurn = !String.IsNullOrEmpty(row.Turn) && !String.IsNullOrEmpty(view.WaitTurn) && row.Turn != view.WaitTurn;
             if (!view.WaitSince.HasValue || newTurn) {
-                // Rotate the three middle-stage choices on actual yellow entries.
-                // The card and its walker share this phase across all intervening polls.
+                view.Thoughts.Begin();
+                // Older atlases rotate three cue phases on actual yellow entries.
                 view.WaitBout = (view.WaitBout + 1) % 3;
                 view.WaitVariation = (SpritePainter.WaitingVariation(view.Id) + view.WaitBout / 3.0) % 1;
                 // "age" measures the last activity, not the start of yellow.
@@ -953,6 +954,7 @@ namespace EFishientDesktop
         private sealed class SessionView
         {
             internal readonly WalkGaits Gaits = new WalkGaits();
+            internal readonly SpritePainter.ThoughtSequence Thoughts = new SpritePainter.ThoughtSequence();
             internal readonly ToolPlayback Tool = new ToolPlayback();
             private SessionFacing facing;
             internal SessionFacing Facing { get { return facing ?? (facing = new SessionFacing(Id)); } }
@@ -1019,10 +1021,11 @@ namespace EFishientDesktop
                 try {
                     if (View != null && (state == "working" || state == "waiting"))
                         SpritePainter.ApplyFacing(g, art, View.Facing.Direction);
-                    if (tool.Clip != null) SpritePainter.DrawToolFrame(g, art, tool, elapsed, View.WaitVariation);
+                    if (tool.Clip != null) SpritePainter.DrawToolFrame(g, art, tool, elapsed, View.WaitVariation, View.Thoughts);
                     else {
                         if (visual == "working" && View != null) visual = View.Gaits.Current;
-                        SpritePainter.DrawSession(g, art, visual, elapsed, still, 0, View == null ? 0 : View.WaitVariation);
+                        SpritePainter.DrawSession(g, art, visual, elapsed, still, 0, View == null ? 0 : View.WaitVariation,
+                                                  View == null ? null : View.Thoughts);
                     }
                 }
                 catch (Exception) { DrawFallback(g, art, state, elapsed, still); }

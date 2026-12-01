@@ -16,7 +16,7 @@ The Rust desktop app listens for 10 Codex hooks by default. The receiver tracks 
 
 | Codex hook | Trigger and receiver event | What the character does |
 | --- | --- | --- |
-| `UserPromptSubmit`, `SubagentStart` | A user submits a prompt or a subagent starts → `begin` | A fresh turn with no tool running starts with a yellow thinking light. Each time the character starts thinking, it picks one of nine gestures to repeat, such as blinking with its chin in its hand or glancing up. |
+| `UserPromptSubmit`, `SubagentStart` | A user submits a prompt or a subagent starts → `begin` | A fresh turn with no tool running starts with a yellow thinking light. While it thinks, the character plays ten gestures in shuffled order, including a chin-rest blink and a twin-revolver twirl. |
 | `PreModelRequest` | A model request is about to start → `waiting`. Background context compaction is filtered out. | The light stays yellow while waiting for the model. If a tool is still running or an approval is pending, the character continues the corresponding action. |
 | `PreToolUse` | A regular tool call starts → `tool_start` | Local commands and file edits such as `exec_command` and `apply_patch` bring out the hammer and anvil. Web searches and fetches such as `web.run` bring out the radio. If the tool category is unknown, the character walks with its green light on. |
 | `PreToolUse`, `PostToolUse` | A passive wait such as `wait_agent`, `wait_threads`, or `sleep` starts or finishes → `waiting` | When waiting is the only activity, the character thinks with its yellow light on. |
@@ -60,7 +60,7 @@ These clips show the default animation pack in action. To try one on your deskto
 <details>
 <summary>Yellow-light thinking gestures and manual previews</summary>
 
-Each time eFishient starts thinking, it picks one of these nine gestures and repeats it.
+Each thinking session starts with a fresh shuffle of these ten gestures. Each gesture plays through before the next begins. If the wait continues, eFishient reshuffles all ten, making sure two adjacent gestures differ.
 
 | Resting its chin and blinking | Glancing up | Tapping its cheek |
 | :---: | :---: | :---: |
@@ -73,6 +73,10 @@ Each time eFishient starts thinking, it picks one of these nine gestures and rep
 | Trying another angle | Untangling a thread | Folding the problem smaller |
 | :---: | :---: | :---: |
 | ![Tilting its head to look from another angle](assets/design/walklight-actions/think_angle.png) | ![Straightening a tangled thread](assets/design/walklight-actions/think_thread.png) | ![Folding a sheet of paper between its hands](assets/design/walklight-actions/think_fold.png) |
+
+| Twirling twin revolvers · [Storyboard (Chinese)](assets/design/walklight-dual-revolvers-storyboard.md) |
+| :---: |
+| ![Walklight keeps its arms steady as it twirls both revolvers, then fires to the left and right in turn. Smoke curls from each muzzle.](assets/design/walklight-actions/think_dual_revolvers.gif) |
 
 The right-click menu also lets you preview two more chin-in-hand poses.
 
