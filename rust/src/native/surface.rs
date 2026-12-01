@@ -4,12 +4,13 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow};
 use windows::core::{Error, Result};
 
-use super::label::Label;
+use super::label::{Label, TITLE_HEIGHT};
 use crate::pack::Page;
 
 pub(super) const WIDTH: i32 = 268;
 pub(super) const HEIGHT: i32 = 214;
-pub(super) const TITLE_HEIGHT: i32 = 27;
+// Keep each animation on its original foot baseline, including captured transition poses.
+const SPRITE_HEIGHT: i32 = 183;
 
 #[derive(Copy, Clone)]
 pub(super) struct Placement {
@@ -20,8 +21,8 @@ pub(super) struct Placement {
 }
 impl Placement {
     pub(super) fn new(frame: [u32; 4]) -> Self {
-        let scale = ((WIDTH - 12) as f64 / frame[2] as f64)
-            .min((HEIGHT - TITLE_HEIGHT - 4) as f64 / frame[3] as f64);
+        let scale =
+            ((WIDTH - 12) as f64 / frame[2] as f64).min(SPRITE_HEIGHT as f64 / frame[3] as f64);
         let w = ((frame[2] as f64 * scale).round() as i32).max(1);
         let h = ((frame[3] as f64 * scale).round() as i32).max(1);
         Self {
@@ -56,7 +57,7 @@ pub(super) fn capture_pose(page: &Page, right: bool) -> Page {
     let frame = [0, 0, page.width, page.height];
     let place = Placement::new(frame);
     let width = WIDTH - 12;
-    let height = HEIGHT - TITLE_HEIGHT - 4;
+    let height = SPRITE_HEIGHT;
     let mut bgra = vec![0; (width * height * 4) as usize];
     for y in place.y..place.y + place.h {
         for x in place.x..place.x + place.w {
@@ -129,6 +130,37 @@ impl Dib {
     pub(super) fn pixels(&mut self) -> &mut [u8] {
         unsafe { slice::from_raw_parts_mut(self.data, (WIDTH * self.height * 4) as usize) }
     }
+    fn compose(&mut self, page: &Page, right: bool, label: &Label, title_opacity: f32) {
+        let frame = [0, 0, page.width, page.height];
+        let pixels = self.pixels();
+        pixels.fill(0);
+        let title = &mut pixels[..label.bgra.len()];
+        if title_opacity >= 1.0 {
+            title.copy_from_slice(&label.bgra);
+        } else if title_opacity > 0.0 {
+            for (dst, src) in title.iter_mut().zip(&label.bgra) {
+                *dst = (f32::from(*src) * title_opacity).round() as u8;
+            }
+        }
+        let place = Placement::new(frame);
+        for y in place.y..place.y + place.h {
+            for x in place.x..place.x + place.w {
+                let offset = place.pixel(x, y, frame, right, page.width).unwrap();
+                let dest = ((y * WIDTH + x) * 4) as usize;
+                let front = &mut pixels[dest..dest + 4];
+                let sprite = &page.bgra[offset..offset + 4];
+                if y < TITLE_HEIGHT && front[3] != 0 {
+                    // The sprite can extend behind the lower edge of the plaque.
+                    let inverse = u16::from(255 - front[3]);
+                    for (dst, &src) in front.iter_mut().zip(sprite) {
+                        *dst += ((u16::from(src) * inverse + 127) / 255) as u8;
+                    }
+                } else {
+                    front.copy_from_slice(sprite);
+                }
+            }
+        }
+    }
     pub(super) fn draw_layer(
         &mut self,
         hwnd: HWND,
@@ -138,25 +170,7 @@ impl Dib {
         label: &Label,
         title_opacity: f32,
     ) -> Result<()> {
-        let frame = [0, 0, page.width, page.height];
-        let pixels = self.pixels();
-        pixels.fill(0);
-        let place = Placement::new(frame);
-        for y in place.y..place.y + place.h {
-            for x in place.x..place.x + place.w {
-                let offset = place.pixel(x, y, frame, right, page.width).unwrap();
-                let dest = ((y * WIDTH + x) * 4) as usize;
-                pixels[dest..dest + 4].copy_from_slice(&page.bgra[offset..offset + 4]);
-            }
-        }
-        let title = &mut pixels[..label.bgra.len()];
-        if title_opacity >= 1.0 {
-            title.copy_from_slice(&label.bgra);
-        } else if title_opacity > 0.0 {
-            for (dst, src) in title.iter_mut().zip(&label.bgra) {
-                *dst = (f32::from(*src) * title_opacity).round() as u8;
-            }
-        }
+        self.compose(page, right, label, title_opacity);
         let blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as u8,
             SourceConstantAlpha: 255,
@@ -208,13 +222,12 @@ pub(super) fn set_shape(
         let mut start = None;
         for x in 0..=WIDTH {
             let solid = x < WIDTH
-                && if y < label.height {
-                    f32::from(label.bgra[((y * WIDTH + x) * 4 + 3) as usize]) * title_opacity >= 0.5
-                } else {
-                    place
+                && ((y < TITLE_HEIGHT
+                    && f32::from(label.bgra[((y * WIDTH + x) * 4 + 3) as usize]) * title_opacity
+                        >= 0.5)
+                    || place
                         .pixel(x, y, frame, right, page.width)
-                        .is_some_and(|i| page.bgra[i + 3] != 0)
-                };
+                        .is_some_and(|i| page.bgra[i + 3] != 0));
             if solid && start.is_none() {
                 start = Some(x);
             }
@@ -246,5 +259,40 @@ pub(super) fn set_shape(
         }
         // USER32 takes ownership of the region after a successful call.
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::native::TitlePainter;
+
+    #[test]
+    fn overlapping_sprite_shows_through_the_plaque_edges_and_departure_fade() {
+        let label = TitlePainter::new().unwrap().render("核对").unwrap();
+        let sprite = [46, 68, 91, 255];
+        let page = Page {
+            width: 1,
+            height: 1,
+            bgra: sprite.to_vec(),
+        };
+        let place = Placement::new([0, 0, 1, 1]);
+        assert_eq!((place.y, place.h), (31, 183));
+        let mut dib = Dib::new(HEIGHT).unwrap();
+        for opacity in [0.0, 0.5, 1.0] {
+            dib.compose(&page, false, &label, opacity);
+            let pixels = dib.pixels();
+            for y in place.y..TITLE_HEIGHT {
+                for x in place.x..place.x + place.w {
+                    let i = ((y * WIDTH + x) * 4) as usize;
+                    let alpha = (f32::from(label.bgra[i + 3]) * opacity).round();
+                    for c in 0..4 {
+                        let front = (f32::from(label.bgra[i + c]) * opacity).round();
+                        let back = f32::from(sprite[c]) * (1.0 - alpha / 255.0);
+                        assert_eq!(pixels[i + c], (front + back).round() as u8);
+                    }
+                }
+            }
+        }
     }
 }

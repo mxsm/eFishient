@@ -255,6 +255,15 @@ fn valid_atlas_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
 }
 
+/// Convert straight RGBA artwork to the premultiplied BGRA used by both renderers.
+pub(crate) fn premultiply_bgra(pixels: &mut [u8]) {
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        let [r, g, b, a] = *pixel;
+        let premul = |c: u8| ((u16::from(c) * u16::from(a) + 127) / 255) as u8;
+        *pixel = [premul(b), premul(g), premul(r), a];
+    }
+}
+
 impl Page {
     fn decode(bytes: &[u8], spec: &PageSpec, remaining: u64) -> Result<Self, String> {
         let mut limits = Limits::default();
@@ -279,11 +288,7 @@ impl Page {
             .map_err(|e| format!("{}: {e}", spec.atlas))?
             .into_rgba8()
             .into_raw();
-        for pixel in bgra.as_chunks_mut::<4>().0 {
-            let [r, g, b, a] = *pixel;
-            let premul = |c: u8| ((c as u16 * a as u16 + 127) / 255) as u8;
-            *pixel = [premul(b), premul(g), premul(r), a];
-        }
+        premultiply_bgra(&mut bgra);
         Ok(Self {
             width,
             height,

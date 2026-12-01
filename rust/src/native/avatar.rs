@@ -62,7 +62,6 @@ pub(super) struct Scene<'a> {
     pub bounds: RECT,
     pub reduce: bool,
     pub drag: Option<(i32, i32)>,
-    pub dt: f64,
 }
 impl Avatar {
     pub(super) fn new(
@@ -89,8 +88,8 @@ impl Avatar {
         })?);
         let hwnd = window.0;
         let label = win(platform.titles.render(title))?;
-        let tooltip = match Tooltip::new(hwnd, platform.instance, title, label.height) {
-            Ok(tooltip) => Some(tooltip),
+        let tooltip = match Tooltip::for_label(hwnd, platform.instance, title, &label) {
+            Ok(tooltip) => tooltip,
             Err(error) => {
                 if let Some(file) = trace {
                     writeln!(
@@ -142,6 +141,11 @@ impl Avatar {
     pub(super) fn hwnd(&self) -> HWND {
         self.window.0
     }
+    pub(super) fn hover(&mut self, point: Option<POINT>) {
+        if let Some(tip) = &mut self.tooltip {
+            tip.hover(point);
+        }
+    }
     pub(super) fn renderer(&self) -> &'static str {
         if self.gpu.is_some() {
             "d3d11-directcomposition"
@@ -166,14 +170,15 @@ impl Avatar {
         }
         win(unsafe { SetWindowTextW(hwnd, &HSTRING::from(title)) })?;
         self.tooltip.take();
-        self.tooltip = Tooltip::new(hwnd, platform.instance, title, label.height).ok();
+        self.tooltip = Tooltip::for_label(hwnd, platform.instance, title, &label)
+            .ok()
+            .flatten();
         self.label = label;
         self.drawing = None;
         Ok(())
     }
     pub(super) fn render<'a>(
         &mut self,
-        platform: &Platform,
         motion: &mut Motion,
         scene: Scene<'a>,
         trace: &mut Option<File>,
@@ -185,7 +190,6 @@ impl Avatar {
             bounds,
             reduce,
             drag,
-            dt,
         } = scene;
         let hwnd = self.hwnd();
         let spanx = (bounds.right - bounds.left - WIDTH).max(1);
@@ -259,11 +263,18 @@ impl Avatar {
                 forge_transition.map(|(frame, _)| frame),
             );
             let changed = self.drawing != Some(key);
-            let title_changed = !departing && win(self.label.scroll(&platform.titles, dt, reduce))?;
             let moved = self.last_location != Some((at.x, at.y));
+            if departing {
+                self.hover(None);
+            } else if moved
+                && let Some(tip) = &self.tooltip
+                && tip.visible
+            {
+                tip.position(at);
+            }
             // Several sessions can share one compressed pack. A stationary pose
             // needs no decompression; a roaming GPU window can move its visual intact.
-            if !changed && !title_changed && self.shown && (!moved || self.gpu.is_some()) {
+            if !changed && self.shown && (!moved || self.gpu.is_some()) {
                 if moved {
                     win(unsafe {
                         SetWindowPos(
@@ -301,17 +312,10 @@ impl Avatar {
             };
             let rect = [0, 0, page.width, page.height];
             if let Some(g) = &mut self.gpu {
-                if changed || title_changed {
-                    let result = (|| -> windows::core::Result<()> {
-                        if title_changed {
-                            g.set_label(&self.label)?;
-                        }
-                        g.draw(page, rect, Placement::new(rect), face, title_opacity)?;
-                        if changed {
-                            set_shape(hwnd, page, face, &self.label, title_opacity)?;
-                        }
-                        Ok(())
-                    })();
+                if changed {
+                    let result = g
+                        .draw(page, rect, Placement::new(rect), face, title_opacity)
+                        .and_then(|_| set_shape(hwnd, page, face, &self.label, title_opacity));
                     if let Err(e) = result {
                         if let Some(f) = trace {
                             writeln!(
@@ -339,7 +343,7 @@ impl Avatar {
                     })?;
                 }
             }
-            if self.gpu.is_none() && (changed || title_changed || moved) {
+            if self.gpu.is_none() && (changed || moved) {
                 win(self
                     .dib
                     .draw_layer(hwnd, at, page, face, &self.label, title_opacity))?;
@@ -354,6 +358,7 @@ impl Avatar {
             self.last_body = Some((selected, frame, right));
             self.last_location = Some((at.x, at.y));
         } else if self.shown {
+            self.hover(None);
             unsafe {
                 let _ = ShowWindow(hwnd, SW_HIDE);
             }
@@ -364,5 +369,55 @@ impl Avatar {
         }
 
         Ok(Presented { at, visual })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::UI::Controls::TTM_GETTEXTW;
+
+    #[test]
+    fn rename_updates_the_full_hover_text_only_while_truncated() {
+        let platform = Platform::init().unwrap();
+        let mut avatar = Avatar::new(&platform, "核对", RECT::default(), &mut None).unwrap();
+        assert!(avatar.tooltip.is_none());
+        for title in [
+            "编写设计任务 Tab 测试用例并验证边界条件",
+            "同一个会话更新了需要悬停查看的新标题 & 详情",
+        ] {
+            avatar.rename(&platform, title).unwrap();
+            let tip = avatar.tooltip.as_ref().unwrap().window.0;
+            let mut buf = [0u16; 256];
+            let info = TTTOOLINFOW {
+                cbSize: std::mem::offset_of!(TTTOOLINFOW, lpReserved) as u32,
+                hwnd: avatar.hwnd(),
+                uId: 1,
+                lpszText: PWSTR(buf.as_mut_ptr()),
+                ..Default::default()
+            };
+            unsafe {
+                SendMessageW(
+                    tip,
+                    TTM_GETTEXTW,
+                    Some(WPARAM(buf.len())),
+                    Some(LPARAM((&info as *const TTTOOLINFOW) as isize)),
+                );
+            }
+            let end = buf.iter().position(|&c| c == 0).unwrap();
+            assert_eq!(String::from_utf16_lossy(&buf[..end]), title);
+            avatar.hover(Some(POINT {
+                x: WIDTH / 2,
+                y: 24,
+            }));
+            assert!(unsafe { IsWindowVisible(tip) }.as_bool());
+            avatar.hover(Some(POINT {
+                x: WIDTH / 2,
+                y: 80,
+            }));
+            assert!(!unsafe { IsWindowVisible(tip) }.as_bool());
+        }
+        avatar.rename(&platform, "已核对").unwrap();
+        assert!(avatar.tooltip.is_none());
     }
 }

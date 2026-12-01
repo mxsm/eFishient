@@ -8,7 +8,7 @@ use windows::Win32::Graphics::Dxgi::{Common::*, *};
 use windows::core::{Interface, Result};
 use windows_numerics::Matrix3x2;
 
-use super::label::Label;
+use super::label::{Label, TITLE_HEIGHT};
 use super::surface::{HEIGHT, Placement, WIDTH};
 
 // Stream the selected cell from the shared CPU atlas. Even a large character
@@ -126,7 +126,7 @@ impl Gpu {
             visual.SetContent(&swap)?;
             target.SetRoot(&visual)?;
             composition.Commit()?;
-            let label = bitmap(&context, WIDTH as u32, label.height as u32, &label.bgra)?;
+            let label = bitmap(&context, WIDTH as u32, TITLE_HEIGHT as u32, &label.bgra)?;
             Ok(Self {
                 context,
                 swap,

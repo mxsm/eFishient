@@ -27,7 +27,7 @@ use surface::{Dib, HEIGHT, Placement, WIDTH, capture_pose, fade_from_pose, set_s
 use windows::{
     Win32::{
         Foundation::*,
-        Graphics::Gdi::SetWindowRgn,
+        Graphics::Gdi::{ClientToScreen, SetWindowRgn},
         System::{
             Com::*,
             LibraryLoader::GetModuleHandleW,
@@ -39,11 +39,15 @@ use windows::{
         UI::{
             Controls::{
                 Dialogs::*, ICC_WIN95_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx,
-                TOOLTIPS_CLASSW, TTF_SUBCLASS, TTF_TRANSPARENT, TTM_ADDTOOLW, TTM_SETMAXTIPWIDTH,
-                TTS_ALWAYSTIP, TTS_NOPREFIX, TTTOOLINFOW,
+                SetWindowTheme, TOOLTIPS_CLASSW, TTF_ABSOLUTE, TTF_TRACK, TTF_TRANSPARENT,
+                TTM_ADDTOOLW, TTM_SETMARGIN, TTM_SETMAXTIPWIDTH, TTM_SETTIPBKCOLOR,
+                TTM_SETTIPTEXTCOLOR, TTM_TRACKACTIVATE, TTM_TRACKPOSITION, TTS_ALWAYSTIP,
+                TTS_NOPREFIX, TTTOOLINFOW, WM_MOUSELEAVE,
             },
             HiDpi::*,
-            Input::KeyboardAndMouse::{ReleaseCapture, SetCapture},
+            Input::KeyboardAndMouse::{
+                ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+            },
             WindowsAndMessaging::*,
         },
     },
@@ -88,6 +92,7 @@ enum Input {
     Next,
     Down(i32, i32),
     Up,
+    Hover(Option<POINT>),
     Quit,
     MenuChoice(usize),
     UpdateBounds,
@@ -99,9 +104,21 @@ fn queue(hwnd: HWND, i: Input) {
 
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
-        WM_RBUTTONUP | WM_CONTEXTMENU => queue(hwnd, Input::Menu),
+        WM_RBUTTONUP | WM_CONTEXTMENU => {
+            queue(hwnd, Input::Hover(None));
+            queue(hwnd, Input::Menu);
+        }
+        WM_MOUSEMOVE if wp.0 & 1 == 0 => queue(
+            hwnd,
+            Input::Hover(Some(POINT {
+                x: lp.0 as u16 as i16 as i32,
+                y: (lp.0 >> 16) as u16 as i16 as i32,
+            })),
+        ),
+        WM_MOUSELEAVE => queue(hwnd, Input::Hover(None)),
         WM_LBUTTONDBLCLK => queue(hwnd, Input::Next),
         WM_LBUTTONDOWN => {
+            queue(hwnd, Input::Hover(None));
             unsafe {
                 SetCapture(hwnd);
             }
@@ -283,16 +300,21 @@ struct Window(HWND);
 
 // The tooltip control borrows the nul-terminated title until its window is destroyed.
 struct Tooltip {
-    _window: Window,
+    window: Window,
     _text: Vec<u16>,
+    tool: TTTOOLINFOW,
+    visible: bool,
 }
 impl Tooltip {
-    fn new(
+    fn for_label(
         owner: HWND,
         instance: HINSTANCE,
         title: &str,
-        height: i32,
-    ) -> windows::core::Result<Self> {
+        label: &Label,
+    ) -> windows::core::Result<Option<Self>> {
+        if !label.truncated {
+            return Ok(None);
+        }
         unsafe {
             let config = INITCOMMONCONTROLSEX {
                 dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32,
@@ -319,23 +341,39 @@ impl Tooltip {
             let info = TTTOOLINFOW {
                 // The V2 prefix works with both the built-in and themed common controls.
                 cbSize: std::mem::offset_of!(TTTOOLINFOW, lpReserved) as u32,
-                uFlags: TTF_SUBCLASS | TTF_TRANSPARENT,
+                uFlags: TTF_TRACK | TTF_ABSOLUTE | TTF_TRANSPARENT,
                 hwnd: owner,
                 uId: 1,
-                rect: RECT {
-                    left: 0,
-                    top: 0,
-                    right: WIDTH,
-                    bottom: height,
-                },
+                rect: label.bounds,
                 lpszText: PWSTR(text.as_mut_ptr()),
                 ..Default::default()
             };
+            // Common controls only honor custom tooltip colors with theming disabled.
+            let _ = SetWindowTheme(window.0, w!(""), w!(""));
+            let margin = RECT {
+                left: 10,
+                top: 7,
+                right: 10,
+                bottom: 7,
+            };
+            SendMessageW(
+                window.0,
+                TTM_SETMARGIN,
+                None,
+                Some(LPARAM((&margin as *const RECT) as isize)),
+            );
+            SendMessageW(window.0, TTM_SETTIPBKCOLOR, Some(WPARAM(0x00d6edf8)), None);
+            SendMessageW(
+                window.0,
+                TTM_SETTIPTEXTCOLOR,
+                Some(WPARAM(0x00382822)),
+                None,
+            );
             SendMessageW(
                 window.0,
                 TTM_SETMAXTIPWIDTH,
                 Some(WPARAM(0)),
-                Some(LPARAM(460)),
+                Some(LPARAM(226)),
             );
             if SendMessageW(
                 window.0,
@@ -347,11 +385,69 @@ impl Tooltip {
             {
                 return Err(windows::core::Error::new(E_FAIL, "无法注册标题悬停提示"));
             }
-            Ok(Self {
-                _window: window,
+            Ok(Some(Self {
+                window,
                 _text: text,
-            })
+                tool: info,
+                visible: false,
+            }))
         }
+    }
+    fn hover(&mut self, point: Option<POINT>) {
+        let rect = self.tool.rect;
+        let inside = point.is_some_and(|p| {
+            (rect.left..rect.right).contains(&p.x) && (rect.top..rect.bottom).contains(&p.y)
+        });
+        if inside == self.visible {
+            return;
+        }
+        let hwnd = self.window.0;
+        let info = LPARAM((&self.tool as *const TTTOOLINFOW) as isize);
+        unsafe {
+            SendMessageW(
+                hwnd,
+                TTM_TRACKACTIVATE,
+                Some(WPARAM(inside as usize)),
+                Some(info),
+            );
+            self.visible = inside;
+            if inside {
+                let _ = TrackMouseEvent(&mut TRACKMOUSEEVENT {
+                    cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                    dwFlags: TME_LEAVE,
+                    hwndTrack: self.tool.hwnd,
+                    ..Default::default()
+                });
+                let mut origin = POINT::default();
+                if ClientToScreen(self.tool.hwnd, &mut origin).as_bool() {
+                    self.position(origin);
+                }
+            }
+        }
+    }
+    fn position(&self, origin: POINT) {
+        let mut popup = RECT::default();
+        if unsafe { GetWindowRect(self.window.0, &mut popup) }.is_err() {
+            return;
+        }
+        let width = popup.right - popup.left;
+        let height = popup.bottom - popup.top;
+        let rect = self.tool.rect;
+        let mut x = origin.x + (rect.left + rect.right - width) / 2;
+        let mut y = origin.y + rect.bottom + 5;
+        if let Ok(area) = work_area() {
+            x = x.clamp(area.left, (area.right - width).max(area.left));
+            y = y.clamp(area.top, (area.bottom - height).max(area.top));
+        }
+        let pos = u32::from(x as u16) | (u32::from(y as u16) << 16);
+        unsafe {
+            SendMessageW(
+                self.window.0,
+                TTM_TRACKPOSITION,
+                None,
+                Some(LPARAM(pos as isize)),
+            )
+        };
     }
 }
 impl Drop for Window {
@@ -504,6 +600,10 @@ pub fn run(
         }
         for (_, input) in INPUT.with(|q| std::mem::take(&mut *q.borrow_mut())) {
             let command = match input {
+                Input::Hover(point) => {
+                    avatar.hover(point);
+                    continue;
+                }
                 Input::Down(x, y) => {
                     drag = Some((x, y));
                     continue;
@@ -622,7 +722,6 @@ pub fn run(
             selected = index;
         }
         let avatar::Presented { at, visual } = avatar.render(
-            &platform,
             &mut motion,
             Scene {
                 packs: &packs,
@@ -631,7 +730,6 @@ pub fn run(
                 bounds,
                 reduce,
                 drag,
-                dt,
             },
             &mut trace,
         )?;
