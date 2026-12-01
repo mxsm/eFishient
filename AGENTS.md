@@ -28,4 +28,8 @@ From `python/`, run `python -m unittest discover -s tests` for receiver and hook
 
 ## Commits and pull requests
 
-Use a short imperative commit subject, such as `Add eFishient Rust desktop pets for Codex sessions`. Recent feature branches use `mxsm/<short-topic>` and target `main`. Start the PR title with the linked issue number, for example `[ISSUE #5] Add a contributor guide`. Describe the change, list the checks you ran, and use `Closes #5` in the body when the PR resolves that issue. Include a desktop screenshot for appearance changes or an animation preview for timing changes.
+Use a short imperative commit subject, such as `Add eFishient Rust desktop pets for Codex sessions`. Recent feature branches use `mxsm/<short-topic>` and target `main`.
+
+Format every PR title as `[ISSUE #issue id] xxx`. Replace `issue id` with the linked GitHub issue number and `xxx` with a short summary. For example, `[ISSUE #5] Add a contributor guide`.
+
+In the PR body, describe the change, list the checks you ran, and use `Closes #5` when the PR resolves that issue. Include a desktop screenshot for appearance changes or an animation preview for timing changes.
