@@ -141,6 +141,45 @@
         },
         "loop": {
           "type": "boolean"
+        },
+        "countdown": {
+          "$ref": "#/$defs/countdown"
+        }
+      }
+    },
+    "countdown": {
+      "description": "用于 slots.stopped 对应片段。播放器在镜片内绘制距会话退场的剩余秒数。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lens", "loopFrom"],
+      "properties": {
+        "lens": {
+          "description": "数字的绘制区域，按原图格像素记录左、上、宽、高。",
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "prefixItems": [
+            { "type": "integer", "minimum": 0 },
+            { "type": "integer", "minimum": 0 },
+            { "type": "integer", "minimum": 1 },
+            { "type": "integer", "minimum": 1 }
+          ]
+        },
+        "loopFrom": {
+          "description": "收工入座播完后开始循环呼吸的播放帧下标，从 0 计数。",
+          "type": "integer",
+          "minimum": 0
+        },
+        "offsets": {
+          "description": "镜片跟随身体移动时每个播放帧相对 lens 的 [dx, dy] 偏移，单位为图格像素。",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": { "type": "integer" }
+          }
         }
       }
     },

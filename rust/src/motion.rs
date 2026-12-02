@@ -5,6 +5,11 @@ use std::f64::consts::TAU;
 use std::hash::{BuildHasher, RandomState};
 
 pub const STOPPED_TIMEOUT: f64 = 60.0;
+/// Whole seconds shown in the red lens. Use the same sub-tick tolerance as retirement.
+pub fn stopped_countdown_at(elapsed: f64) -> u64 {
+    (STOPPED_TIMEOUT - elapsed.clamp(0.0, STOPPED_TIMEOUT) - 1e-10).ceil() as u64
+}
+
 pub const TOOL_LOCAL: &str = "tool.local";
 pub const TOOL_LOCAL_ATTENTION: &str = "tool.local.attention";
 
@@ -101,7 +106,6 @@ pub struct Motion {
     completed_cycle: bool,
     finishing_tool: bool,
     visible: bool,
-    stopped_for: f64,
     x_angle: f64,
     y_angle: f64,
     walk_span: [f64; 2],
@@ -136,7 +140,6 @@ impl Motion {
             completed_cycle: false,
             finishing_tool: false,
             visible: true,
-            stopped_for: 0.0,
             x_angle: 1.83,
             y_angle: 1.57,
             walk_span: [0.0; 2],
@@ -159,6 +162,14 @@ impl Motion {
 
     pub fn slot_seconds(&self) -> f64 {
         self.slot_seconds
+    }
+
+    pub fn stopped_remaining_seconds(&self) -> Option<u64> {
+        match self.playing {
+            "stopped" => Some(stopped_countdown_at(self.slot_seconds)),
+            "lifecycle.retired" if self.visible => Some(0),
+            _ => None,
+        }
     }
 
     pub fn forge_transition(&self) -> Option<(&'static str, f64, f64)> {
@@ -218,12 +229,14 @@ impl Motion {
 
     pub fn sync_stopped_age(&mut self, age: f64, first_observation: bool) {
         if self.playing == "stopped" {
-            self.stopped_for = age.clamp(0.0, STOPPED_TIMEOUT);
-            if first_observation && age >= STOPPED_TIMEOUT {
-                // This stop expired before the character was ever displayed.
+            self.slot_seconds = self.slot_seconds.max(age).min(STOPPED_TIMEOUT);
+            if self.slot_seconds >= STOPPED_TIMEOUT {
                 self.select("lifecycle.retired");
-                self.phase = 1.0;
-                self.visible = false;
+                if first_observation {
+                    // This stop expired before the character was ever displayed.
+                    self.phase = 1.0;
+                    self.visible = false;
+                }
             }
         }
     }
@@ -439,9 +452,8 @@ impl Motion {
                     Action::Delete => "lifecycle.deleted",
                     _ => "waiting",
                 };
-                // A duplicate Stop cannot indefinitely delay the sixty-second hide.
+                // Only a new state or turn can reset the retirement deadline.
                 if self.playing != self.base || matches!(action, Action::Begin) {
-                    self.stopped_for = 0.0;
                     self.visible = true;
                     self.phase = 0.0;
                     self.slot_seconds = 0.0;
@@ -585,12 +597,10 @@ impl Motion {
             }
         }
         if self.playing == "stopped" {
-            let to_exit = STOPPED_TIMEOUT - self.stopped_for;
+            let to_exit = STOPPED_TIMEOUT - self.slot_seconds;
             if remaining + 1e-10 >= to_exit {
                 remaining = (remaining - to_exit).max(0.0);
                 self.select("lifecycle.retired");
-            } else {
-                self.stopped_for += remaining;
             }
         }
         let ClipClock {
@@ -929,6 +939,36 @@ mod tests {
         assert_eq!(m.slot(), "tool.network");
         m.apply(&end("a"));
         assert_eq!(m.slot(), "tool.network");
+    }
+
+    #[test]
+    fn stopped_lens_counts_remaining_seconds_until_bloom_and_clears_on_resume() {
+        let mut m = Motion::new();
+        assert_eq!(m.stopped_remaining_seconds(), None);
+        m.apply(&Action::Stop);
+        assert_eq!(
+            m.stopped_remaining_seconds(),
+            Some(STOPPED_TIMEOUT.ceil() as u64)
+        );
+        m.sync_stopped_age(STOPPED_TIMEOUT - 3.0, true);
+        assert_eq!(m.stopped_remaining_seconds(), Some(3));
+        for _ in 0..60 {
+            m.advance(1.0 / 60.0, clock);
+        }
+        assert_eq!(m.stopped_remaining_seconds(), Some(2));
+        m.sync_stopped_age(STOPPED_TIMEOUT - 3.0, false);
+        m.apply(&Action::Stop);
+        assert_eq!(m.stopped_remaining_seconds(), Some(2));
+        m.advance(1.99, clock);
+        assert_eq!(m.stopped_remaining_seconds(), Some(1));
+        m.advance(0.01, clock);
+        assert_eq!(m.slot(), "lifecycle.retired");
+        assert_eq!(m.stopped_remaining_seconds(), Some(0));
+        m.observe(Observation::Working);
+        assert_eq!(m.stopped_remaining_seconds(), None);
+        m.observe(Observation::Stopped);
+        m.apply(&Action::Delete);
+        assert_eq!(m.stopped_remaining_seconds(), None);
     }
 
     #[test]

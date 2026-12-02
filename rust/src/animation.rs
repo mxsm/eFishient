@@ -36,7 +36,7 @@ pub(crate) struct Stride {
 }
 
 // Optional metadata may be omitted. If supplied, it must be a typed JSON value.
-fn present_value<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+pub(crate) fn present_value<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     input: D,
 ) -> Result<Option<T>, D::Error> {
     T::deserialize(input).map(Some)
@@ -147,6 +147,10 @@ impl ThoughtOrder {
 }
 
 impl Playback {
+    pub fn departure(&self, from: &str) -> Option<&str> {
+        self.departures.get(from).map(String::as_str)
+    }
+
     pub fn validate_strides(
         &self,
         dimensions: impl Fn(&str) -> (usize, [u32; 2]),
@@ -299,10 +303,7 @@ impl Playback {
     pub fn timing_clip(&self, motion: &Motion) -> Option<&str> {
         match motion.slot() {
             "working" => self.gait(motion).map(|g| g.clip.as_str()),
-            _ if motion.departing() => self
-                .departures
-                .get(motion.previous_slot())
-                .map(String::as_str),
+            _ if motion.departing() => self.departure(motion.previous_slot()),
             _ => None,
         }
     }

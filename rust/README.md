@@ -46,6 +46,8 @@ v2 包可以把 `playback.thinking` 写成片段 ID 列表，例如 `["blink", "
 
 五个必需槽为 `working`、`waiting`、`attention`、`stopped`、`offline`。角色包可提供 `tool.local`、`tool.network`、`tool.local.attention` 和 `lifecycle.deleted`。`tool.local.attention` 使用与 `tool.local` 相同的锤击时钟，角色包缺少这个组合片段时会播放 `attention`。普通工具槽缺少片段时使用当前包的工作动作。v1 的思考动作取自 `slots.waiting`。
 
+在 v2 包里，`slots.stopped` 指向的片段可加 `countdown`。给原画留出空白镜片，播放器会在 `lens: [左, 上, 宽, 高]` 指定的图格像素区域内绘制秒数。角色入座后，从 `loopFrom` 指定的播放帧下标开始循环呼吸（下标从 0 算起）。如果镜片会随动作移动，可用 `offsets` 按 `frames` 的顺序为每个播放帧填写相对镜片位置的整数位移 `[dx, dy]`。数字使用本会话的退场时限，接入一个已停止 18 秒的会话时，按当前 60 秒时限会直接显示 42。
+
 停止超时在 Trace 中记为 `lifecycle.retired`，永久删除记为 `lifecycle.deleted`。v2 包可用 `playback.departures.stopped` 指定坐姿退场，完整走走灯包使用 `delete_stopped`。缺少对应姿势时，两个版本都可通过 `slots["lifecycle.deleted"]` 提供通用退场片段。退场播放一次，包中缺少可用片段时直接隐藏。Windows 启用减少动态效果时，有退场片段的角色会从当前姿势快速淡出。
 
 ## 自定义事件录像

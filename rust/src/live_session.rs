@@ -160,7 +160,8 @@ impl LiveSession {
             self.wait_since = None;
         }
         if signal == Observation::Stopped {
-            let candidate = now + STOPPED_TIMEOUT - age.unwrap_or(0.0);
+            let stopped_age = row.state_age.or(age).unwrap_or(0.0);
+            let candidate = now + STOPPED_TIMEOUT - stopped_age;
             // Duplicate Stop events and second-resolution ages cannot extend the wait.
             let deadline = self.retire_at.map_or(candidate, |old| old.min(candidate));
             self.retire_at = Some(deadline);
@@ -431,6 +432,32 @@ mod tests {
         assert_eq!(registry.sessions["id"].motion.slot(), "attention");
         apply(&mut registry, &running, 3.5);
         assert_eq!(registry.sessions["id"].motion.slot(), "tool.local");
+    }
+
+    #[test]
+    fn each_stopped_lens_uses_its_own_deadline_across_snapshots_and_reconnects() {
+        let mut registry = LiveSessions::default();
+        let mut parent = row("parent", "t", "stopped", "", "", 1.0);
+        parent.state_age = Some(18.0);
+        let child = row("child", "c", "stopped", "", "", 3.0);
+        registry.apply(&snapshot(&[parent.clone(), child.clone()], &[]), 100.0);
+        let left = |registry: &LiveSessions, id: &str| {
+            registry.sessions[id].motion.stopped_remaining_seconds()
+        };
+        assert_eq!(left(&registry, "parent"), Some(42));
+        assert_eq!(left(&registry, "child"), Some(57));
+        registry.disconnect(103.0);
+        tick(&mut registry, "parent", 3.0);
+        tick(&mut registry, "child", 3.0);
+        registry.apply(&snapshot(&[parent, child], &[]), 103.0);
+        assert_eq!(left(&registry, "parent"), Some(39));
+        assert_eq!(left(&registry, "child"), Some(54));
+        registry.apply(
+            &snapshot(&[row("child", "new", "working", "", "", 0.0)], &[]),
+            103.1,
+        );
+        assert_eq!(left(&registry, "child"), None);
+        assert_eq!(left(&registry, "parent"), Some(39));
     }
 
     #[test]

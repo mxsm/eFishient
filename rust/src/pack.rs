@@ -63,6 +63,23 @@ struct Clip {
     fps: f64,
     #[serde(rename = "loop")]
     looping: bool,
+    #[serde(default, deserialize_with = "crate::animation::present_value")]
+    countdown: Option<Countdown>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Countdown {
+    lens: [u32; 4],
+    loop_from: usize,
+    #[serde(default, deserialize_with = "crate::animation::present_value")]
+    offsets: Option<Vec<[i32; 2]>>,
+}
+
+impl Clip {
+    fn exposure(&self, phase: f64) -> usize {
+        ((phase.clamp(0.0, 1.0) * self.frames.len() as f64) as usize).min(self.frames.len() - 1)
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -103,6 +120,7 @@ impl From<ManifestV1> for Manifest {
                             frames: c.frames,
                             fps: c.fps,
                             looping: c.looping,
+                            countdown: None,
                         },
                     )
                 })
@@ -114,7 +132,7 @@ impl From<ManifestV1> for Manifest {
 
 /// Premultiplied BGRA8. The D2D upload, layered window, blend and hit mask
 /// all use these same pixels, without keeping a second copy of the atlas.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Page {
     pub width: u32,
     pub height: u32,
@@ -241,6 +259,29 @@ impl Manifest {
                     .is_some_and(|group| group.trim().is_empty())
             {
                 return Err(format!("clips.{name} 需要有效的名称、图集页、帧序列和速度"));
+            }
+            if let Some(timer) = &c.countdown {
+                let [x, y, w, h] = timer.lens;
+                let [width, height] = manifest.pages[c.page].frame_size;
+                let fits = |[dx, dy]: [i32; 2]| {
+                    x.checked_add_signed(dx)
+                        .is_some_and(|left| left <= width - w)
+                        && y.checked_add_signed(dy)
+                            .is_some_and(|top| top <= height - h)
+                };
+                if manifest.slots.get("stopped") != Some(name)
+                    || timer.loop_from >= c.frames.len()
+                    || !(1..=width).contains(&w)
+                    || !(1..=height).contains(&h)
+                    || !fits([0, 0])
+                    || timer.offsets.as_ref().is_some_and(|offsets| {
+                        offsets.len() != c.frames.len() || !offsets.iter().copied().all(fits)
+                    })
+                {
+                    return Err(format!(
+                        "clips.{name}.countdown 的灯位、偏移或呼吸起始帧无效"
+                    ));
+                }
             }
         }
         manifest
@@ -425,6 +466,12 @@ impl Pack {
     }
 
     pub fn presentation(&self, motion: &Motion) -> Option<(&str, f64)> {
+        if motion.slot() == "stopped"
+            && let Some(id) = self.slot_clip("stopped")
+            && let Some(phase) = self.stopped_phase(id, motion.slot_seconds())
+        {
+            return Some((id, phase));
+        }
         if motion.slot() == TOOL_LOCAL_ATTENTION && !self.slots.contains_key(TOOL_LOCAL_ATTENTION) {
             let id = self.slot_clip("attention")?;
             let age = motion.slot_seconds() / self.clip_duration(id)?;
@@ -507,6 +554,70 @@ impl Pack {
     pub fn clip_names(&self) -> impl Iterator<Item = &str> {
         self.clips.keys().map(String::as_str)
     }
+    /// Play the sit-down once, then wrap only the authored breathing exposures.
+    pub fn stopped_phase(&self, id: &str, age: f64) -> Option<f64> {
+        let clip = self.clips.get(id)?;
+        let timer = clip.countdown.as_ref()?;
+        let n = clip.frames.len();
+        let tick = (age.max(0.0) * clip.fps).floor() as usize;
+        let i = if tick < timer.loop_from {
+            tick
+        } else {
+            timer.loop_from + (tick - timer.loop_from) % (n - timer.loop_from)
+        };
+        Some((i as f64 + 0.5) / n as f64)
+    }
+
+    pub fn stopped_still_phase(&self, id: &str) -> Option<f64> {
+        let clip = self.clips.get(id)?;
+        Some((clip.countdown.as_ref()?.loop_from as f64 + 0.5) / clip.frames.len() as f64)
+    }
+
+    pub fn countdown_lens(&self, id: &str, phase: f64) -> Option<[u32; 4]> {
+        let clip = self.clips.get(id)?;
+        let timer = clip.countdown.as_ref()?;
+        let [x, y, w, h] = timer.lens;
+        let [dx, dy] = timer
+            .offsets
+            .as_ref()
+            .map_or([0, 0], |p| p[clip.exposure(phase)]);
+        Some([x.checked_add_signed(dx)?, y.checked_add_signed(dy)?, w, h])
+    }
+
+    pub fn countdown_departure(&self) -> Option<&str> {
+        self.clips
+            .get(self.slot_clip("stopped")?)?
+            .countdown
+            .as_ref()?;
+        self.playback
+            .departure("stopped")
+            .or_else(|| self.slot_clip("lifecycle.retired"))
+    }
+
+    /// The gallery gives the outgoing clip its authored duration, then leaves
+    /// the window hidden until the next sit-down starts.
+    pub fn stopped_preview<'a>(&'a self, id: &'a str, age: f64) -> Option<(&'a str, f64)> {
+        if age < crate::motion::STOPPED_TIMEOUT {
+            return Some((id, self.stopped_phase(id, age)?));
+        }
+        let departure = self.countdown_departure()?;
+        let phase = (age - crate::motion::STOPPED_TIMEOUT) / self.clip_duration(departure)?;
+        (phase < 1.0).then_some((departure, phase))
+    }
+
+    /// Only the seated source lends its facing to a shared exit clip. A
+    /// standalone gallery selection has no source and can only use an
+    /// explicitly authored seated exit.
+    pub fn front_facing_departure(&self, id: &str, from: Option<&str>) -> bool {
+        match from {
+            Some("stopped") => self.countdown_departure() == Some(id),
+            None => {
+                self.playback.departure("stopped") == Some(id)
+                    && self.countdown_departure() == Some(id)
+            }
+            _ => false,
+        }
+    }
     pub fn clip_label<'a>(&'a self, id: &'a str) -> &'a str {
         self.clips
             .get(id)
@@ -528,7 +639,7 @@ impl Pack {
 
     pub fn clip_frame(&self, id: &str, phase: f64) -> Option<Frame> {
         let c = self.clips.get(id)?;
-        let i = ((phase.clamp(0.0, 1.0) * c.frames.len() as f64) as usize).min(c.frames.len() - 1);
+        let i = c.exposure(phase);
         let cell = c.frames[i];
         let spec = &self.specs[c.page];
         let [w, h] = spec.frame_size;
@@ -560,6 +671,55 @@ mod tests {
             .write_image(&[0x7f; 32], 4, 2, image::ExtendedColorType::Rgba8)
             .unwrap();
         blob
+    }
+
+    #[test]
+    fn stopped_countdown_uses_authored_exposures_and_loops_only_after_sitting() {
+        let doc = json!({
+            "schemaVersion":2,"id":"test","name":"test",
+            "pages":[{"atlas":"atlas.png","frameSize":[2,1],"columns":2}],
+            "slots":sample()["slots"],
+            "clips":{
+                "s":{"page":0,"frames":[0,0,1,2],"fps":4,"loop":false,
+                     "countdown":{"lens":[0,0,1,1],"loopFrom":2,"offsets":[[0,0],[1,0],[0,0],[1,0]]}},
+                "bloom":{"page":0,"frames":[3],"fps":8,"loop":false}},
+            "playback":{"departures":{"stopped":"bloom"}}
+        });
+        let pack = decode(&doc, &tiny_png()).unwrap();
+        assert_eq!(pack.countdown_departure(), Some("bloom"));
+        assert_eq!(pack.countdown_lens("bloom", 0.0), None);
+        let phase = |t| pack.stopped_phase("s", t).unwrap();
+        assert_ne!(phase(0.0), phase(0.25));
+        assert_eq!(
+            pack.clip_frame("s", phase(0.0)),
+            pack.clip_frame("s", phase(0.25))
+        );
+        assert_eq!(pack.countdown_lens("s", phase(0.25)), Some([1, 0, 1, 1]));
+        assert_eq!(Some(phase(0.5)), pack.stopped_still_phase("s"));
+        assert_eq!(phase(0.5), phase(12.5));
+        assert_eq!(phase(0.75), phase(12.75));
+        let legacy = decode(&sample(), &tiny_png()).unwrap();
+        assert_eq!(legacy.stopped_phase("s", 1.0), None);
+        assert_eq!(legacy.countdown_lens("s", 1.0), None);
+        for (field, invalid) in [
+            ("lens", json!([0, 0, 0, 1])),
+            ("lens", json!([0, 0, 3, 1])),
+            ("lens", json!([2, 0, 1, 1])),
+            ("loopFrom", json!(4)),
+            ("offsets", json!([[0, 0]])),
+            ("offsets", json!([[0, 0], [-1, 0], [0, 0], [1, 0]])),
+            ("offsets", json!(null)),
+        ] {
+            let mut bad = doc.clone();
+            bad["clips"]["s"]["countdown"][field] = invalid;
+            assert!(
+                Manifest::parse(&serde_json::to_vec(&bad).unwrap()).is_err(),
+                "{field}"
+            );
+        }
+        let mut wrong_slot = doc.clone();
+        wrong_slot["slots"]["stopped"] = json!("bloom");
+        assert!(Manifest::parse(&serde_json::to_vec(&wrong_slot).unwrap()).is_err());
     }
 
     #[test]
@@ -656,6 +816,39 @@ mod tests {
         assert_eq!(pack.presentation(&motion), Some(("seated", 0.5)));
         motion.advance(0.25, |m| pack.timing(m));
         assert!(!motion.visible());
+    }
+
+    #[test]
+    fn stopped_preview_matches_live_generic_exit_then_hides_until_replay() {
+        let mut doc = json!({
+            "schemaVersion":2, "name":"test", "id":"test",
+            "pages":[{"atlas":"atlas.png","frameSize":[2,1],"columns":2}],
+            "slots":sample()["slots"],
+            "clips":{
+                "s":{"page":0,"frames":[0,1],"fps":4,"loop":false,
+                     "countdown":{"lens":[0,0,1,1],"loopFrom":1}},
+                "fade":{"page":0,"frames":[2,3],"fps":2,"loop":false}
+            }
+        });
+        let timeout = crate::motion::STOPPED_TIMEOUT;
+        let pack = decode(&doc, &tiny_png()).unwrap();
+        assert!(pack.stopped_preview("s", timeout - 0.01).is_some());
+        for age in [timeout, timeout + 0.34] {
+            assert_eq!(pack.stopped_preview("s", age), None);
+        }
+
+        doc["slots"][DELETED] = json!("fade");
+        let pack = decode(&doc, &tiny_png()).unwrap();
+        let mut live = Motion::new();
+        live.apply(&crate::motion::Action::Stop);
+        live.advance(timeout + 0.25, |m| pack.timing(m));
+        let preview = pack.stopped_preview("s", timeout + 0.25);
+        assert_eq!(preview, Some(("fade", 0.25)));
+        assert_eq!(preview, pack.presentation(&live));
+        assert_eq!(pack.stopped_preview("s", timeout + 1.0), None);
+        assert!(pack.front_facing_departure("fade", Some("stopped")));
+        assert!(!pack.front_facing_departure("fade", Some("working")));
+        assert!(!pack.front_facing_departure("fade", None));
     }
 
     #[test]

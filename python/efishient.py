@@ -262,6 +262,15 @@ class Session:
         return dict(state=state, updated=self.updated, detail=detail, tool_kind=kind, observation=observation, turn=self.turn)
 
 
+def public_age(row, now):
+    elapsed = max(0.0, now - row["updated"])
+    # Keep the integer event age for existing clients. A desktop attaching
+    # mid-countdown also needs the fraction of the last second before bloom.
+    if row["state"] == "stopped":
+        return {"age": int(elapsed), "state_age": elapsed}
+    return {"age": int(elapsed)}
+
+
 class Lamp:
     def __init__(self, ttl, source_filter=None, codex_activity=None, excluded=(), deletions=None):
         self.ttl = ttl
@@ -357,7 +366,7 @@ class Lamp:
             public = {
                 "source": source, "session": session,
                 "session_title": titles.get(session) if source == "codex" else None,
-                "state": row["state"], "age": max(0, int(now - row["updated"])),
+                "state": row["state"], **public_age(row, now),
                 "detail": row["detail"], "observation": row.get("observation"),
             }
             if row["state"] in {"working", "attention"} and row.get("tool_kind"):
@@ -487,7 +496,7 @@ def main():
                 names = titles.get_many(row["session"] for row in observed)
                 for row in observed:
                     public = {k: row[k] for k in ("source", "session", "turn", "state", "observation", "tool_kind", "subagent") if k in row}
-                    public["age"] = max(0, int(time.monotonic() - row["updated"]))
+                    public.update(public_age(row, time.monotonic()))
                     public["session_title"] = names.get(row["session"])
                     rows.append(public)
                 print(json.dumps({"session_states": rows, "deleted_sessions": deleted}, separators=(",", ":")), flush=True)

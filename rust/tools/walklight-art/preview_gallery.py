@@ -1,9 +1,14 @@
 """Export the README gallery from the shipped Walklight pack. Requires Pillow."""
 
+import argparse
 import json
+import os
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 
 ASSETS = Path(__file__).resolve().parents[3] / "assets"
@@ -56,9 +61,12 @@ def save_gif(path, atlas, page, clip, start, preview_fps, *, size=SIZE, hold_end
     if hold_ends and not clip["loop"]:
         durations[0] += 350
         durations[-1] += 500
+    write_gif(path, frames, durations)
 
+
+def write_gif(path, frames, durations):
     # One palette for every frame keeps the enamel and signal colors stable.
-    samples = Image.new("RGB", (60, 54 * count))
+    samples = Image.new("RGB", (60, 54 * len(frames)))
     for i, frame in enumerate(frames):
         samples.paste(frame.resize((60, 54), Image.Resampling.BOX), (0, i * 54))
     palette = samples.quantize(colors=256)
@@ -66,10 +74,63 @@ def save_gif(path, atlas, page, clip, start, preview_fps, *, size=SIZE, hold_end
     frames[0].save(path, save_all=True, append_images=frames[1:], duration=durations, loop=0)
 
 
+def save_stopped_gallery(directory):
+    # The live digits, idle loop and transition into the bloom are drawn by Rust.
+    # Capturing the native compositor also preserves its real desktop dimensions.
+    subprocess.run([
+        "cargo", "test", "--locked", "--release", "--manifest-path", str(ASSETS.parent / "rust/Cargo.toml"),
+        "--bin", "efishient", "stopped_view_shows_the_session_clock_then_blooms_once", "--", "--ignored",
+    ], env={**os.environ, "EFISHIENT_STOPPED_FRAMES": str(directory)}, check=True)
+    data = json.loads((directory / "frames.json").read_text(encoding="utf-8"))
+    fps, ticks = data["fps"], data["ticks"]
+    frames = []
+    for tick in ticks:
+        pixels = (directory / f"{tick}.bgra").read_bytes()
+        premultiplied = Image.frombytes("RGBa", (data["width"], data["height"]), pixels, "raw", "BGRa")
+        body = premultiplied.crop(data["crop"]).convert("RGBA")
+        frame = Image.new("RGB", body.size, BACKGROUND)
+        frame.paste(body, mask=body.getchannel("A"))
+        frames.append(frame)
+
+    poster = frames[ticks.index(round(0.9 * fps))]
+    poster.resize(SIZE, Image.Resampling.LANCZOS).save(OUTPUT / "stopped.png", optimize=True)
+    durations = [(round((t + 1) * 100 / fps) - round(t * 100 / fps)) * 10 for t in ticks]
+    start = ticks.index(data["deadline"]) - 2
+    bloom = [frame.resize(SIZE, Image.Resampling.LANCZOS) for frame in frames[start:]]
+    write_gif(OUTPUT / "delete_stopped.gif", bloom, durations[start:])
+
+    # Playback is real time on both sides of a labeled cut through the minute.
+    cut = next((i for i in range(1, len(ticks)) if ticks[i] - ticks[i-1] > 1), None)
+    if cut is not None:
+        skip = Image.new("RGB", frames[0].size, BACKGROUND)
+        seconds = (ticks[cut] - ticks[cut-1]) / fps
+        ImageDraw.Draw(skip).text((skip.width / 2, skip.height / 2), f"+{seconds:g} s",
+                                  fill=(202, 195, 175), anchor="mm")
+        frames.insert(cut, skip)
+        durations.insert(cut, 550)
+    write_gif(OUTPUT / "stopped.gif", frames, durations)
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--stopped-only", action="store_true", help="refresh only the native seated countdown views")
+    args = parser.parse_args()
     pack = json.loads((PACK / "pack.json").read_text(encoding="utf-8"))
     OUTPUT.mkdir(parents=True, exist_ok=True)
+    native_countdown = "countdown" in pack["clips"]["stopped"]
+    if native_countdown:
+        if sys.platform == "win32":
+            with tempfile.TemporaryDirectory() as directory:
+                save_stopped_gallery(Path(directory))
+        elif args.stopped_only:
+            parser.error("the seated countdown gallery requires the Windows renderer")
+        else:
+            print("Keeping native stopped previews. Run --stopped-only on Windows to refresh them.")
+    if args.stopped_only:
+        return
     for name, clip in pack["clips"].items():
+        if native_countdown and name in ("stopped", "delete_stopped"):
+            continue
         if name == "local_tool_attention":
             # The existing storyboard GIF already shows the full hammer cycle.
             continue

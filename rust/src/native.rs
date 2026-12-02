@@ -103,6 +103,19 @@ impl Preview {
         };
         (self.seconds.rem_euclid(duration + hold) / duration).min(1.0)
     }
+
+    /// Choosing the seated performance in the gallery runs its own retirement
+    /// clock. The session beneath the preview keeps its actual stop deadline.
+    fn seated_elapsed(&self, pack: &Pack) -> Option<f64> {
+        pack.stopped_still_phase(&self.clip)?;
+        let bloom = pack
+            .countdown_departure()
+            .and_then(|id| pack.clip_duration(id));
+        Some(
+            self.seconds
+                .rem_euclid(crate::motion::STOPPED_TIMEOUT + bloom.unwrap_or(0.0) + 0.35),
+        )
+    }
 }
 
 enum Input {
@@ -745,7 +758,11 @@ pub fn run(
         {
             selected = index;
         }
-        let avatar::Presented { at, visual } = avatar.render(
+        let avatar::Presented {
+            at,
+            visual,
+            stopped_remaining,
+        } = avatar.render(
             &mut motion,
             Scene {
                 packs: &packs,
@@ -771,7 +788,7 @@ pub fn run(
                 };
                 writeln!(f,"{}",json!({"event":event,"ms":elapsed,"scenario_ms":(1000.0*scenario.elapsed_seconds()).round(),
                     "session":scenario.session,"title":scenario.title,"slot":motion.slot(),"phase":motion.phase(),"pack":current.id,"x":x,"y":y,
-                    "clip":visual.map(|v|v.0),"clip_phase":visual.map(|v|v.1),"preview":preview.is_some(),
+                    "clip":visual.map(|v|v.0),"clip_phase":visual.map(|v|v.1),"preview":preview.is_some(),"stopped_remaining":stopped_remaining,
                     "screen_x":at.x,"screen_y":at.y,"w":WIDTH,"h":HEIGHT,"right":motion.facing_right(),"visible":shown,
                     "hwnd":hwnd.0 as usize,"renderer":avatar.renderer()})).map_err(|e|e.to_string())?;
                 last_record = Some(record);

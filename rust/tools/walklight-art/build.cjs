@@ -56,7 +56,8 @@ for (const key of ["local_tool", "network_tool"]) {
 // The flashed lens uses a 2.15s clock and the raised hand uses a 3.8s clock.
 // Export two waves at 30 Hz, fading to the original base light across the seam.
 add("attention", names.attention, "attention", 228, 30, true);
-add("stopped", names.stopped, "stopped", 31, 31 / .95, false, "act", 0, .95);
+const seatedIndex = takes.length;
+add("stopped", names.stopped, "stopped", 0, 0, false, "seated");
 add("offline", names.offline, "offline", 106, 20, true);
 add("waiting", names.waiting, "waiting", 47, 10, true);
 
@@ -93,8 +94,13 @@ try {
     const legacy = path.join(temp, "walklight-frames.json");
     const plans = path.join(temp, "takes.json"), index = path.join(temp, "result.json");
     const exe = path.join(temp, "Bake.exe");
+    // Bake the approved seated key directly, including the copy used to seed its bloom.
+    const seated = JSON.parse(execFileSync("python", ["-B", path.join(project, "concepts/source/stopped.py"), temp],
+        { encoding: "utf8" }));
+    takes[seatedIndex].count = seated.frames.length;
+    takes[seatedIndex].fps = seated.fps;
     fs.writeFileSync(legacy, JSON.stringify(specs));
-    fs.writeFileSync(plans, JSON.stringify(takes));
+    fs.writeFileSync(plans, JSON.stringify(takes.filter(take => take.mode !== "seated")));
     const framework = path.join(process.env.SystemRoot, "Microsoft.NET/Framework64/v4.0.30319");
     const wpf = path.join(framework, "WPF");
     const images = [...new Set(Object.values(specs).map(s => s.image))];
@@ -108,6 +114,7 @@ try {
     execFileSync(path.join(framework, "csc.exe"), args, { stdio: "inherit" });
     execFileSync(exe, [plans, temp, index], { stdio: "inherit" });
     const result = JSON.parse(fs.readFileSync(index, "utf8").replace(/^\uFEFF/, ""));
+    result.splice(seatedIndex, 0, seated);
     // The compound reel is inked in the storyboard itself. Bake its registered
     // RGBA keys directly so the glove, light and sparks get only one resampling.
     const generator = path.join(project, "concepts", "source", "forge_attention.py");
@@ -143,6 +150,7 @@ try {
             take.mode === "turn" || take.source.startsWith("walk_") || take.source === "working" ? "步态与折返" :
             take.source === "waiting" ? "思考" : "状态";
         clips[name] = { label: take.label, group, page: i, frames, fps: take.fps, loop: take.loop };
+        if (take.mode === "seated") clips[name].countdown = seated.countdown;
     }
     if (decodedBytes > 416 * 1024 * 1024) throw Error("Decoded pack exceeds 416 MiB: " + decodedBytes);
     fs.mkdirSync(destination, { recursive: true });
