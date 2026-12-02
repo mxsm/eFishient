@@ -127,9 +127,12 @@ fn run_live_inner(
         // A menu, sleep or delayed UI frame must not age a just-arrived approval.
         for (id, row) in &mut registry.sessions {
             let pack = &packs[skins.get(id).copied().unwrap_or(0)];
-            let allow_roaming = walkers.get(id).is_none_or(|w| w.preview.is_none());
+            let allow_roaming = walkers
+                .get(id)
+                .is_none_or(|w| w.preview.is_none() && w.drag.is_none());
+            row.motion.set_walk_span(walk_span(bounds));
             row.motion
-                .advance_with_roaming(dt, allow_roaming, |m| pack.timing(m));
+                .advance_with_roaming(dt, allow_roaming, |m| desktop_clock(pack, m));
         }
         let mut rescan = false;
         while let Some(sample) = sample() {

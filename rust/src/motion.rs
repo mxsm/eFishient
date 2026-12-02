@@ -8,6 +8,25 @@ pub const STOPPED_TIMEOUT: f64 = 60.0;
 pub const TOOL_LOCAL: &str = "tool.local";
 pub const TOOL_LOCAL_ATTENTION: &str = "tool.local.attention";
 
+pub struct ClipClock {
+    pub period: f64,
+    pub loops: bool,
+    /// Screen pixels covered by both steps at the current sprite scale.
+    pub stride: Option<f64>,
+}
+
+impl From<(f64, bool)> for ClipClock {
+    fn from((period, loops): (f64, bool)) -> Self {
+        Self {
+            period,
+            loops,
+            stride: None,
+        }
+    }
+}
+
+const DEPTH_RATE: f64 = std::f64::consts::FRAC_PI_2 * 54.0 / 93.0;
+
 fn draw_thinking_seed() -> u64 {
     RandomState::new().hash_one(())
 }
@@ -85,6 +104,9 @@ pub struct Motion {
     stopped_for: f64,
     x_angle: f64,
     y_angle: f64,
+    walk_span: [f64; 2],
+    last_stride_phase: f64,
+    active_stride: Option<f64>,
 }
 
 impl Motion {
@@ -117,6 +139,9 @@ impl Motion {
             stopped_for: 0.0,
             x_angle: 1.83,
             y_angle: 1.57,
+            walk_span: [0.0; 2],
+            last_stride_phase: 0.0,
+            active_stride: None,
         }
     }
 
@@ -271,11 +296,68 @@ impl Motion {
         self.x_angle.sin() >= 0.0
     }
 
+    pub fn set_walk_span(&mut self, span: [f64; 2]) {
+        self.walk_span = span;
+    }
+
+    pub fn stride_phase(&self) -> f64 {
+        if self.walk_span[0] > 0.0 && self.slot_seconds == 0.0 {
+            self.last_stride_phase
+        } else {
+            self.phase
+        }
+    }
+
+    /// Tangent in the desktop's pixel coordinates, including the new heading at a pivot.
+    pub fn ground_direction(&self) -> [f64; 2] {
+        let x = if self.facing_right() {
+            self.walk_span[0]
+        } else {
+            -self.walk_span[0]
+        };
+        let y = self.y_angle.sin() * DEPTH_RATE * self.walk_span[1];
+        let length = x.hypot(y).max(f64::EPSILON);
+        [x / length, y / length]
+    }
+
+    /// Fit the final step into the actual distance remaining before the pivot.
+    /// On exit use the same construction backwards. The authored entry contact
+    /// is reached without reversing the feet or snapping to a particular frame.
+    pub fn grounded_approach(&self, entry: f64) -> Option<f64> {
+        let length = self.active_stride?;
+        let angle = self.x_angle.rem_euclid(std::f64::consts::PI);
+        let approaching = angle > std::f64::consts::FRAC_PI_2;
+        let edge_angle = angle.min(std::f64::consts::PI - angle);
+        let remaining = (0.14_f64.asin().cos() - edge_angle.cos()).max(0.0);
+        let zone = length * 1.3;
+        if self.walk_span[0] * remaining / 2.0 >= zone {
+            return Some(self.phase);
+        }
+        let depth = remaining * DEPTH_RATE;
+        let start = if approaching {
+            self.y_angle
+        } else {
+            self.y_angle - depth
+        };
+        let distance = self.arc_length(start, depth);
+        let t = (1.0 - distance / zone).clamp(0.0, 1.0);
+        let target = entry
+            + if approaching {
+                -distance / length
+            } else {
+                distance / length
+            };
+        let error = target - self.phase;
+        Some((self.phase + (error - error.round()) * t * t * (3.0 - 2.0 * t)).rem_euclid(1.0))
+    }
+
     /// Re-run an exhibition scenario in place, preserving the heading on both axes.
     pub fn restart_at_current_position(&mut self) {
         *self = Self {
             x_angle: self.x_angle,
             y_angle: self.y_angle,
+            walk_span: self.walk_span,
+            last_stride_phase: self.last_stride_phase,
             session_seed: self.session_seed,
             walks_started: self.walks_started,
             waits_started: self.waits_started,
@@ -312,6 +394,7 @@ impl Motion {
     fn change_slot(&mut self, slot: &'static str) {
         self.previous = self.playing;
         self.previous_phase = self.phase;
+        self.active_stride = None;
         self.playing = slot;
         self.slot_seconds = 0.0;
         if slot == "working" {
@@ -430,7 +513,7 @@ impl Motion {
         }
     }
 
-    fn roam(&mut self, seconds: f64) {
+    fn roam(&mut self, seconds: f64, measure: bool) -> f64 {
         // Advance depth by horizontal travel, as in the original walker. Both
         // axes brake together for the front-facing pivot. Integrating |sin(x)|
         // exactly keeps the same route even when a render tick arrives late.
@@ -440,26 +523,60 @@ impl Motion {
         };
         let end = self.x_angle + seconds * TAU / 54.0;
         let traveled = distance(end) - distance(self.x_angle);
-        self.y_angle = (self.y_angle + traveled * (half_turn / 2.0) * 54.0 / 93.0).rem_euclid(TAU);
+        let depth = traveled * DEPTH_RATE;
+        let pixels = if measure {
+            self.arc_length(self.y_angle, depth)
+        } else {
+            0.0
+        };
+        self.y_angle = (self.y_angle + depth).rem_euclid(TAU);
         self.x_angle = end.rem_euclid(TAU);
+        pixels
     }
 
-    pub fn advance(&mut self, seconds: f64, timing: impl Fn(&Motion) -> (f64, bool)) {
+    /// Integrate the screen-space tangent over depth angle. Whole periods are
+    /// identical; even a resume after hours requires only bounded work.
+    fn arc_length(&self, start: f64, depth: f64) -> f64 {
+        let [width, height] = self.walk_span;
+        let period = std::f64::consts::PI;
+        let integrate = |start: f64, span: f64| {
+            let n = (span / (period / 8.0)).ceil().max(1.0) as usize;
+            let step = span / n as f64;
+            (0..n)
+                .map(|i| {
+                    let mid = start + (i as f64 + 0.5) * step;
+                    let half = step / 2.0;
+                    let speed = |angle: f64| (width / DEPTH_RATE).hypot(height * angle.sin()) / 2.0;
+                    // Two-node Gaussian quadrature.
+                    half * (speed(mid - half / 3.0_f64.sqrt()) + speed(mid + half / 3.0_f64.sqrt()))
+                })
+                .sum::<f64>()
+        };
+        let whole = (depth / period).floor();
+        let full = if whole > 0.0 {
+            whole * integrate(0.0, period)
+        } else {
+            0.0
+        };
+        full + integrate(start, depth.rem_euclid(period))
+    }
+
+    pub fn advance<C: Into<ClipClock>>(&mut self, seconds: f64, timing: impl Fn(&Motion) -> C) {
         self.advance_with_roaming(seconds, true, timing);
     }
 
-    pub fn advance_with_roaming(
+    pub fn advance_with_roaming<C: Into<ClipClock>>(
         &mut self,
         seconds: f64,
         allow_roaming: bool,
-        timing: impl Fn(&Motion) -> (f64, bool),
+        timing: impl Fn(&Motion) -> C,
     ) {
         if !seconds.is_finite() || seconds < 0.0 || !self.visible {
             return;
         }
         let mut remaining = seconds;
         if self.finishing_tool {
-            let (period, _) = timing(self);
+            let period = timing(self).into().period;
             let to_rest = (1.0 - self.phase) * period.max(0.0);
             if to_rest <= remaining + 1e-10 {
                 remaining = (remaining - to_rest).max(0.0);
@@ -476,11 +593,50 @@ impl Motion {
                 self.stopped_for += remaining;
             }
         }
-        if allow_roaming && self.playing == "working" {
-            self.roam(remaining);
+        let ClipClock {
+            period,
+            loops,
+            stride,
+        } = timing(self).into();
+        let stride = stride.filter(|length| {
+            length.is_finite()
+                && *length >= 0.000_001
+                && period.is_finite()
+                && period > 0.0
+                && self.walk_span[0] > 0.0
+        });
+        if self.active_stride.is_none() && stride.is_some() && self.slot_seconds > 0.0 {
+            // A calibrated pack can replace a time-driven one mid-step.
+            self.last_stride_phase = self.phase;
+        }
+        self.active_stride = stride;
+        let mut travel = 0.0;
+        if self.playing == "working" && allow_roaming {
+            // Ease out of the planted pose without accruing steps in place.
+            let launch = |time: f64| {
+                const RAMP: f64 = 0.22;
+                let t = (time / RAMP).min(1.0);
+                RAMP * t * t * (1.0 - t / 3.0) + (time - RAMP).max(0.0)
+            };
+            let walk_time = if let Some(length) = stride {
+                // At mid-screen, a flat stride covers its authored length in
+                // its own clip period. Wider work areas take longer to cross.
+                let peak = self.walk_span[0] * std::f64::consts::PI / 54.0;
+                let cadence = length / period / peak;
+                (launch(self.slot_seconds + remaining) - launch(self.slot_seconds)) * cadence
+            } else {
+                remaining
+            };
+            travel = self.roam(walk_time, stride.is_some());
         }
         self.slot_seconds += remaining;
-        let (period, loops) = timing(self);
+        if let Some(length) = stride
+            && self.playing == "working"
+        {
+            self.last_stride_phase = (self.last_stride_phase + travel / length).rem_euclid(1.0);
+            self.phase = self.last_stride_phase;
+            return;
+        }
         let departing = self.departing();
         if departing && (!period.is_finite() || period <= 0.0) {
             self.visible = false;
@@ -566,13 +722,14 @@ impl Scenario {
 
     /// Integrate up to each cue before applying it, independent of timer cadence.
     /// The next segment samples the newly selected pack's clip duration.
-    pub fn advance(
+    pub fn advance<C: Into<ClipClock>>(
         &mut self,
         seconds: f64,
         motion: &mut Motion,
         pack_index: &mut usize,
         pack_count: usize,
-        timing: impl Fn(usize, &Motion) -> (f64, bool),
+        allow_roaming: bool,
+        timing: impl Fn(usize, &Motion) -> C,
     ) {
         if !seconds.is_finite() || seconds < 0.0 || pack_count == 0 {
             return;
@@ -584,7 +741,9 @@ impl Scenario {
             if at > end + 1e-10 {
                 break;
             }
-            motion.advance((at - cursor).max(0.0), |slot| timing(*pack_index, slot));
+            motion.advance_with_roaming((at - cursor).max(0.0), allow_roaming, |slot| {
+                timing(*pack_index, slot)
+            });
             if matches!(cue.action, Action::SwitchPack) {
                 if motion.slot() != "lifecycle.deleted" && !(motion.departing() && motion.visible())
                 {
@@ -596,7 +755,9 @@ impl Scenario {
             self.next += 1;
             cursor = at;
         }
-        motion.advance((end - cursor).max(0.0), |slot| timing(*pack_index, slot));
+        motion.advance_with_roaming((end - cursor).max(0.0), allow_roaming, |slot| {
+            timing(*pack_index, slot)
+        });
         self.elapsed = end;
     }
 }
@@ -642,6 +803,63 @@ mod tests {
             fresh_turn |= m.thinking_seed() != choice;
         }
         assert!(fresh_wait && fresh_turn);
+    }
+
+    #[test]
+    fn planted_phase_tracks_pixels_holds_for_tools_and_reanchors_after_a_drag_or_resize() {
+        let timing = |m: &Motion| ClipClock {
+            period: 1.0,
+            loops: true,
+            stride: (m.slot() == "working").then_some(70.0),
+        };
+        let mut m = Motion::new();
+        m.set_walk_span([1600.0, 0.0]);
+        m.apply(&Action::Working);
+        let x = m.position().0;
+        m.advance(2.7, timing);
+        close(m.phase(), ((m.position().0 - x) * 1600.0 / 70.0).fract());
+        let phase = m.phase();
+        let position = m.position();
+        m.advance_with_roaming(1.0, false, timing);
+        assert_eq!(m.position(), position);
+        close(m.phase(), phase);
+        m.set_walk_span([2100.0, 900.0]);
+        m.set_position(0.25, 0.6);
+        let dropped = m.position();
+        m.advance(0.0, timing);
+        close(m.phase(), phase);
+        m.observe(Observation::Running(ToolKind::Local));
+        m.advance(1.43, timing);
+        assert_eq!(m.position(), dropped);
+        close(m.phase(), 0.43);
+        m.observe(Observation::Working);
+        m.advance(0.0, timing);
+        close(m.phase(), phase);
+    }
+
+    #[test]
+    fn diagonal_ground_distance_is_independent_of_render_cadence_at_a_turn() {
+        let timing = |_: &Motion| ClipClock {
+            period: 1.0,
+            loops: true,
+            stride: Some(85.0),
+        };
+        let run = |slices: usize| {
+            let mut m = Motion::new();
+            m.set_walk_span([2200.0, 980.0]);
+            m.set_position(0.99, 0.45);
+            m.apply(&Action::Working);
+            for _ in 0..slices {
+                m.advance(4.5 / slices as f64, timing);
+            }
+            m
+        };
+        let full = run(1);
+        let divided = run(1200);
+        close(full.position().0, divided.position().0);
+        close(full.position().1, divided.position().1);
+        assert!((full.phase() - divided.phase()).abs() < 1e-6);
+        assert!(!full.facing_right());
     }
 
     #[test]
@@ -802,7 +1020,9 @@ mod tests {
             let mut m = Motion::new();
             let mut pack = 0;
             for dt in steps {
-                scenario.advance(*dt, &mut m, &mut pack, 2, |i, _| (1.0 + i as f64, true));
+                scenario.advance(*dt, &mut m, &mut pack, 2, true, |i, _| {
+                    (1.0 + i as f64, true)
+                });
             }
             (m.slot(), m.phase(), m.position(), pack)
         };
@@ -821,25 +1041,25 @@ mod tests {
         let mut m = Motion::new();
         let mut index = 0;
         let timing = |p, _: &Motion| (1.0 + p as f64, true);
-        s.advance(4.999, &mut m, &mut index, 2, timing);
+        s.advance(4.999, &mut m, &mut index, 2, true, timing);
         assert_eq!(index, 0);
         let mut reference = Motion::new();
         reference.apply(&Action::Working);
         reference.advance(1.4, clock);
         reference.apply(&tool("compile-01", ToolKind::Local));
         reference.advance(3.6, clock);
-        s.advance(0.001, &mut m, &mut index, 2, timing);
+        s.advance(0.001, &mut m, &mut index, 2, true, timing);
         assert_eq!(index, 1);
         assert_eq!(m.slot(), reference.slot());
         close(m.phase(), reference.phase());
         close(m.position().0, reference.position().0);
         close(m.position().1, reference.position().1);
         assert_eq!(s.session, "efishient-demo-01");
-        s.advance(0.2, &mut m, &mut index, 2, timing);
+        s.advance(0.2, &mut m, &mut index, 2, true, timing);
         close(m.phase(), 0.7);
-        s.advance(2.8, &mut m, &mut index, 2, timing);
+        s.advance(2.8, &mut m, &mut index, 2, true, timing);
         assert_eq!(m.slot(), "attention");
-        s.advance(3.0, &mut m, &mut index, 2, timing);
+        s.advance(3.0, &mut m, &mut index, 2, true, timing);
         assert_eq!(m.slot(), "tool.local");
     }
 }

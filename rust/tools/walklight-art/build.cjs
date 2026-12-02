@@ -130,6 +130,15 @@ try {
         if (size > 64 * 1024 * 1024) throw Error("Atlas exceeds 64 MiB: " + atlas);
         decodedBytes += size;
         pages.push({ atlas, frameSize, columns });
+        const gait = playback.gaits.find(g => g.clip === name);
+        if (gait) {
+            const source = specs[name];
+            const [x, y, scale] = result[i].registration;
+            const rounded = value => Number(value.toFixed(4));
+            const points = marks => marks.map(([dx, dy]) => [rounded(x + dx*scale), rounded(y + dy*scale)]);
+            gait.stride = { length: rounded(source.strideLength * scale),
+                contacts: points(source.contacts), turnContacts: points(source.turnContacts) };
+        }
         const group = take.mode === "delete" ? "退场" : take.mode === "settle" || name.endsWith("_tool") || name === combined ? "工具" :
             take.mode === "turn" || take.source.startsWith("walk_") || take.source === "working" ? "步态与折返" :
             take.source === "waiting" ? "思考" : "状态";

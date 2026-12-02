@@ -48,6 +48,8 @@ Rust 桌面版默认接入 10 种 Codex Hook。接收器按会话汇总正在运
 <details>
 <summary>四种步态与对应的转身</summary>
 
+Rust 桌面版会根据实际移动距离推进脚步。一只黄靴踩稳，另一只从灯箱下方迈过，灯箱随之换重心。[步态设计与关键姿势](assets/design/walklight-natural-stride.md)
+
 | 步态 | 行走 | 收步转身 |
 | :---: | :---: | :---: |
 | 自然步 | ![自然步](assets/design/walklight-actions/working.gif) | ![自然步走到折返点时收住脚步](assets/design/walklight-actions/turn_working.gif) |

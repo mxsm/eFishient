@@ -34,6 +34,12 @@
 3. 给新角色一个独立的 `id` 和 `name`。右键角色 → **载入动画包…**，选新 JSON 后立即切换。重新导入相同 ID 会更新这一套；导入失败会保留当前动画。程序只读取本地素材。
 4. 要在下次启动时也能选择新包，把完整包文件夹放进便携版的 `packs`，在 `packs/catalog.txt` 末尾加一行清单的相对路径，例如 `my-character/pack.json`。第一行指定启动外观。
 
+v2 包可为每项 `playback.gaits[]` 添加 `stride`，让桌面漫游按实际位移选帧。角色经过屏幕中部时，水平行走的参考速度由步幅和片段时长决定，接近边缘时脚步随角色一起放慢。动作预览和省略 `stride` 的包仍按片段的 `fps` 播放。
+
+- `length` 是同一只靴子连续两次落地之间的行进距离，单位为原图格像素。取值须大于零，且不超过图格宽度的两倍。
+- `contacts` 按片段播放顺序逐帧记录承重靴的 `[x, y]`。坐标须落在朝右的图格中，原点位于左上角。循环至少有两帧，帧数为偶数，前半轮记录近脚，后半轮记录远脚。
+- 有 `turn` 片段时，用 `turnContacts` 逐帧记录转身支点。每份坐标表的长度均须等于对应片段的帧数。
+
 v2 包可以把 `playback.thinking` 写成片段 ID 列表，例如 `["blink", "think_thread", "think_fold"]`。每个 ID 须对应本包 `clips` 中的不同片段。每段按 `frames` 和 `fps` 给出的时长播完，再切换到下一段。单项列表会循环这一个动作。已有包使用阶段对象数组时，仍按其中的 `start`、`cues` 和可选 `period` 编排思考动作。省略此配置或使用空列表时，播放器使用本包的 `slots.waiting`。
 
 五个必需槽为 `working`、`waiting`、`attention`、`stopped`、`offline`。角色包可提供 `tool.local`、`tool.network`、`tool.local.attention` 和 `lifecycle.deleted`。`tool.local.attention` 使用与 `tool.local` 相同的锤击时钟，角色包缺少这个组合片段时会播放 `attention`。普通工具槽缺少片段时使用当前包的工作动作。v1 的思考动作取自 `slots.waiting`。
