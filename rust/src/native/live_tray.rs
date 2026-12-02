@@ -1,4 +1,4 @@
-use super::{Window, session_limit::LimitDialog};
+use super::{Pack, Window, local_tool_menu, session_limit::LimitDialog};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -80,6 +80,7 @@ unsafe extern "system" fn tray_proc(
 pub enum TrayAction {
     Toggle(String),
     SetLimit(Option<NonZeroU32>),
+    LocalTool(usize, Option<usize>),
     Exit,
 }
 
@@ -177,6 +178,7 @@ impl LiveTray {
         sessions: &[(String, String)],
         hidden: &HashSet<String>,
         limit: Option<NonZeroU32>,
+        packs: &[Pack],
     ) -> Vec<TrayAction> {
         if RESTORE_ICON.replace(false) || (!self.registered && Instant::now() >= self.retry) {
             self.register();
@@ -192,7 +194,7 @@ impl LiveTray {
         if !REQUEST_MENU.replace(false) {
             return vec![];
         }
-        self.show_menu(sessions, hidden, limit)
+        self.show_menu(sessions, hidden, limit, packs)
             .into_iter()
             .collect()
     }
@@ -201,6 +203,7 @@ impl LiveTray {
         sessions: &[(String, String)],
         hidden: &HashSet<String>,
         limit: Option<NonZeroU32>,
+        packs: &[Pack],
     ) -> Option<TrayAction> {
         unsafe {
             let menu = CreatePopupMenu().ok()?;
@@ -208,6 +211,26 @@ impl LiveTray {
                 let current = limit.map_or_else(|| "不限".into(), |n| format!("{n} 个"));
                 let label = HSTRING::from(format!("最多显示的会话数（{current}）…"));
                 AppendMenuW(menu, MF_STRING, 2, &label)?;
+                let first_tool = sessions.len() + 3;
+                let choices: Vec<_> = packs
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, p)| p.local_tools().len() > 1)
+                    .collect();
+                let mut tool_commands = Vec::new();
+                for &(index, pack) in &choices {
+                    let label = if choices.len() == 1 {
+                        "本地工具动作".into()
+                    } else {
+                        format!("本地工具动作 · {}", pack.name)
+                    };
+                    local_tool_menu(menu, pack, &label, first_tool + tool_commands.len())?;
+                    tool_commands.push(TrayAction::LocalTool(index, None));
+                    tool_commands.extend(
+                        (0..pack.local_tools().len())
+                            .map(|i| TrayAction::LocalTool(index, Some(i))),
+                    );
+                }
                 AppendMenuW(menu, MF_SEPARATOR, 0, None)?;
                 AppendMenuW(
                     menu,
@@ -264,6 +287,9 @@ impl LiveTray {
                             self.limit_dialog = Some(LimitDialog::open(self.hwnd(), limit)?);
                         }
                         None
+                    }
+                    n if n as usize >= first_tool => {
+                        tool_commands.into_iter().nth(n as usize - first_tool)
                     }
                     n if n >= 3 => sessions
                         .get((n - 3) as usize)

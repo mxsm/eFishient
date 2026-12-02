@@ -179,12 +179,127 @@ fn display_limit_replaces_a_waiting_window_for_input_and_refills_after_deletion(
 }
 
 #[test]
+#[ignore = "switches a real running local tool from the Windows avatar menu"]
+fn live_local_tool_choice_switches_without_entering_gallery_or_losing_approval() {
+    let _desktop = PrivateDesktop::new().unwrap();
+    let manifest =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/packs/walklight/pack.json");
+    let mut pack = Pack::load(&manifest).unwrap();
+    let pump = pack
+        .local_tools()
+        .iter()
+        .position(|t| t.clip == "bellows_tool")
+        .unwrap();
+    let forge = pack
+        .local_tools()
+        .iter()
+        .position(|t| t.clip == "local_tool")
+        .unwrap();
+    pack.local_tool_preference = Some(pump);
+    let trace = std::env::temp_dir().join(format!(
+        "efishient-live-bellows-{}.jsonl",
+        std::process::id()
+    ));
+    let running = Session {
+        id: "tool-choice".into(),
+        title: "local".into(),
+        turn: "one".into(),
+        state: "working".into(),
+        tool_kind: "local".into(),
+        observation: "running_tool".into(),
+        ..Default::default()
+    };
+    let mut next = Instant::now();
+    let mut step = 0;
+    run_live_inner(
+        vec![pack],
+        NativeOptions {
+            trace: Some(trace.clone()),
+            exit_after_ms: Some(8500),
+        },
+        Platform::init().unwrap(),
+        None,
+        None,
+        || {
+            if Instant::now() < next {
+                return None;
+            }
+            let mut event = running.clone();
+            let delay = match step {
+                0 => 250,
+                1 | 2 => {
+                    let hwnd = windows_on_test_thread()[0].0;
+                    let index = if step == 1 { forge } else { pump };
+                    unsafe {
+                        PostMessageW(
+                            Some(hwnd),
+                            WM_COMMAND,
+                            WPARAM(LOCAL_TOOL_FIRST + 1 + index),
+                            LPARAM(0),
+                        )
+                        .unwrap();
+                    }
+                    250
+                }
+                3 => {
+                    event.state = "attention".into();
+                    250
+                }
+                4 => 250,
+                5 => {
+                    event.state = "waiting".into();
+                    event.tool_kind.clear();
+                    event.observation.clear();
+                    2800
+                }
+                _ => {
+                    unsafe { PostQuitMessage(0) };
+                    return None;
+                }
+            };
+            step += 1;
+            next = Instant::now() + Duration::from_millis(delay);
+            Some(Ok(sample(vec![event])))
+        },
+    )
+    .unwrap();
+    let text = fs::read_to_string(&trace).unwrap();
+    fs::remove_file(trace).unwrap();
+    let rows: Vec<_> = text
+        .lines()
+        .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+        .filter(|r| r["event"] == "session")
+        .collect();
+    let mut clips = Vec::new();
+    for row in &rows {
+        assert_eq!(row["preview"], false);
+        let clip = row["clip"].as_str().unwrap();
+        if clips.last() != Some(&clip) {
+            clips.push(clip);
+        }
+    }
+    assert!(
+        clips.starts_with(&[
+            "bellows_tool",
+            "local_tool",
+            "bellows_tool",
+            "attention",
+            "bellows_tool"
+        ]),
+        "unexpected live poses: {clips:?}"
+    );
+    assert_eq!(rows.last().unwrap()["slot"], "waiting");
+    assert!(!clips.contains(&"settle_local"));
+}
+
+#[test]
 #[ignore = "exercises the shipped combined sprites in an isolated native viewport"]
 fn waiting_input_and_local_forge_share_one_window_and_clock() {
     let _desktop = PrivateDesktop::new().unwrap();
     let manifest =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/packs/walklight/pack.json");
-    let pack = Pack::load(&manifest).unwrap();
+    let mut pack = Pack::load(&manifest).unwrap();
+    pack.local_tool_preference = Some(0);
     let period = pack.clip_duration("local_tool").unwrap();
     assert_eq!(pack.clip_duration("local_tool_attention"), Some(period));
     let trace =

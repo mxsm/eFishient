@@ -1,5 +1,5 @@
 //! Optional, data-driven performances layered over the five-state session clock.
-use crate::motion::Motion;
+use crate::motion::{Motion, TOOL_LOCAL, is_local_tool};
 use serde::Deserialize;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
@@ -8,11 +8,25 @@ use std::collections::{BTreeMap, HashSet};
 #[serde(default, deny_unknown_fields)]
 pub struct Playback {
     gaits: Vec<Gait>,
+    #[serde(rename = "localTools")]
+    local_tools: Vec<LocalTool>,
     thinking: Thinking,
     #[serde(skip)]
     thought_order: RefCell<ThoughtOrder>,
     departures: BTreeMap<String, String>,
     settles: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LocalTool {
+    pub clip: String,
+    #[serde(default, deserialize_with = "present_value")]
+    pub attention: Option<String>,
+    #[serde(default, deserialize_with = "present_value")]
+    pub settle: Option<String>,
+    #[serde(default, deserialize_with = "present_value")]
+    pub departure: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -87,7 +101,7 @@ fn smooth(x: f64) -> f64 {
     x * x * (3.0 - 2.0 * x)
 }
 
-const MAX_GAITS: usize = 64;
+const MAX_PERFORMANCES: usize = 64;
 
 const SHUFFLE_STEP: u64 = 0x9e37_79b9_7f4a_7c15;
 
@@ -123,8 +137,8 @@ fn shuffle_round(order: &mut [usize], seed: u64, round: u64) {
     }
 }
 
-fn gait_index(seed: u32, bout: u64, length: usize) -> usize {
-    let mut order = [0; MAX_GAITS];
+fn performance_index(seed: u32, bout: u64, length: usize) -> usize {
+    let mut order = [0; MAX_PERFORMANCES];
     shuffle_round(&mut order[..length], u64::from(seed), bout / length as u64);
     order[(bout % length as u64) as usize]
 }
@@ -147,6 +161,51 @@ impl ThoughtOrder {
 }
 
 impl Playback {
+    pub fn local_tools(&self) -> &[LocalTool] {
+        &self.local_tools
+    }
+
+    pub fn local_tool(&self, motion: &Motion) -> Option<&LocalTool> {
+        if self.local_tools.is_empty() {
+            return None;
+        }
+        let (seed, bout, fixed) = motion.local_tool_choice();
+        let n = self.local_tools.len();
+        Some(
+            &self.local_tools[fixed
+                .filter(|i| *i < n)
+                .unwrap_or_else(|| performance_index(seed, bout, n))],
+        )
+    }
+
+    fn outgoing_departure(&self, motion: &Motion) -> Option<&str> {
+        let from = motion.previous_slot();
+        if is_local_tool(from)
+            && let Some(tool) = self.local_tool(motion)
+        {
+            if from == TOOL_LOCAL {
+                return tool.departure.as_deref();
+            }
+            if tool.attention.is_some()
+                && let Some(clip) = self.departure(from)
+            {
+                return Some(clip);
+            }
+            return self.departure("attention");
+        }
+        self.departure(from)
+    }
+
+    pub fn outgoing_settle(&self, motion: &Motion) -> Option<&str> {
+        let from = motion.previous_slot();
+        if from == TOOL_LOCAL
+            && let Some(tool) = self.local_tool(motion)
+        {
+            return tool.settle.as_deref();
+        }
+        self.settles.get(from).map(String::as_str)
+    }
+
     pub fn departure(&self, from: &str) -> Option<&str> {
         self.departures.get(from).map(String::as_str)
     }
@@ -204,10 +263,26 @@ impl Playback {
                 Err(format!("playback 引用了不存在的片段 {name}"))
             }
         };
-        if self.gaits.len() > MAX_GAITS {
-            return Err(format!("每个包最多支持 {MAX_GAITS} 种步态"));
+        if self.gaits.len() > MAX_PERFORMANCES {
+            return Err(format!("每个包最多支持 {MAX_PERFORMANCES} 种步态"));
         }
         let mut unique = HashSet::new();
+        if self.local_tools.len() > MAX_PERFORMANCES {
+            return Err(format!("每个包最多支持 {MAX_PERFORMANCES} 种本地工具动作"));
+        }
+        for tool in &self.local_tools {
+            reference(&tool.clip)?;
+            if !unique.insert(&tool.clip) {
+                return Err(format!("本地工具动作 {} 重复", tool.clip));
+            }
+            for clip in [&tool.attention, &tool.settle, &tool.departure]
+                .into_iter()
+                .flatten()
+            {
+                reference(clip)?;
+            }
+        }
+        unique.clear();
         for g in &self.gaits {
             reference(&g.clip)?;
             if !unique.insert(&g.clip) || !(0.0..=1.0).contains(&g.entry) {
@@ -295,7 +370,8 @@ impl Playback {
             return None;
         }
         let (seed, bout) = motion.walk_seed_and_bout();
-        self.gaits.get(gait_index(seed, bout, self.gaits.len()))
+        self.gaits
+            .get(performance_index(seed, bout, self.gaits.len()))
     }
 
     /// Choose the underlying clock before advancing. Turn keyframes layer on top of
@@ -303,7 +379,8 @@ impl Playback {
     pub fn timing_clip(&self, motion: &Motion) -> Option<&str> {
         match motion.slot() {
             "working" => self.gait(motion).map(|g| g.clip.as_str()),
-            _ if motion.departing() => self.departure(motion.previous_slot()),
+            slot if is_local_tool(slot) => self.local_tool(motion).map(|tool| tool.clip.as_str()),
+            _ if motion.departing() => self.outgoing_departure(motion),
             _ => None,
         }
     }
@@ -342,7 +419,7 @@ impl Playback {
             }
             "waiting" => {
                 let age = motion.slot_seconds();
-                let settle_time = if let Some(clip) = self.settles.get(motion.previous_slot())
+                let settle_time = if let Some(clip) = self.outgoing_settle(motion)
                     && let Some(seconds) = duration(clip)
                 {
                     if age < seconds {
@@ -423,7 +500,7 @@ mod tests {
                 for bag in 0..10 {
                     let mut chosen = HashSet::new();
                     for i in 0..n {
-                        let idx = gait_index(seed, (bag * n + i) as u64, n);
+                        let idx = performance_index(seed, (bag * n + i) as u64, n);
                         assert!(chosen.insert(idx));
                         assert_ne!(prev, Some(idx));
                         prev = Some(idx);

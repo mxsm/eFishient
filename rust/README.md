@@ -12,20 +12,20 @@
 .\receiver\runtime\python.exe -B .\.agents\skills\efishient-desktop\scripts\codex_hooks.py --scope user --rust-hook .\eFishient-Hook.exe
 ```
 
-同一会话等待人工输入时，仍在运行的独立本地工具会让走走灯边打铁边举手。输入先完成时继续当前锤击，工具先完成时变为普通举手。只有待确认的调用时使用普通举手。结束的会话坐下。静默满 60 秒时，走走灯从坐姿播放一次「灯芯开花」，随后收起。同一会话再次活动时，角色会立即回来，退场中也能恢复。已核实的永久删除会从角色当时的姿势播放退场。
+走走灯执行本地工具时会选择打铁或拉风箱。右键角色或打开通知区菜单，在「本地工具动作」中可选「每次随机」或指定其中一项，对本次运行使用同一包的角色生效。同一会话等待人工输入时，打铁可边挥锤边举手，风箱会先让位给举手。输入先完成时恢复正在进行的本地动作，工具先完成时变为普通举手。只有待确认的调用时使用普通举手。结束的会话坐下。静默满 60 秒时，走走灯从坐姿播放一次「灯芯开花」，随后收起。同一会话再次活动时，角色会立即回来，退场中也能恢复。已核实的永久删除会从角色当时的姿势播放退场。
 
 ## 看动作
 
-**右键角色 → 预览动作**，选一组再点动作名，即可在原地重播指定片段。组合动作在「工具 → 边打铁，边举手」。实时模式选「跟随 Codex 会话」恢复，离线模式选「跟随自动展演」。完整包共有 35 个片段。
+**右键角色 → 预览动作**，选一组再点动作名，即可在原地重播指定片段。组合动作在「工具 → 边打铁，边举手」。实时模式选「跟随 Codex 会话」恢复，离线模式选「跟随自动展演」。完整包共有 36 个片段。
 
 | 分组 | 收录的动作 |
 | --- | --- |
 | 步态与折返 | 自然步、背手巡街、摆臂赶路、抬靴探步，各带一段配套收步转身 |
 | 思考 | 每次进入思考都重新打乱十种动作，按各自时长依次播放。持续思考时，每轮十种各播一次，下一轮首个动作与上一轮末尾不同。「双左轮转花」以 48 FPS 播放 192 帧，时长四秒。菜单还可预览托腮呼吸和旧版托腮沉思。 |
-| 工具 | 角色停在原地打铁或收发信号，保持停下时的朝向，直到工具动作收尾。恢复行走时从当前位置继续。 |
+| 工具 | 角色停在原地打铁、拉风箱或收发信号，保持停下时的朝向，直到工具动作收尾。恢复行走时从当前位置继续。 |
 | 状态与退场 | 举手提醒、收工坐下、熄灯休息；按离开前的动作选择七种灯芯开花 |
 
-使用 `--demo` 可另开约 111 秒一轮的离线展演。前 19 秒依次看到走路、打铁、审批、恢复和短联网，随后是长思考，最后收工、熄灯，再从工作姿势开花退场。自然步当前可见高度约 153 像素。头顶名牌按标题长度收放。字体优先使用本机的 Noto Sans SC，缺少时使用微软雅黑 UI。
+使用 `--demo` 可另开约 111 秒一轮的离线展演。前 19 秒依次看到走路、本地工具动作、审批、恢复和短联网，随后是长思考，最后收工、熄灯，再从工作姿势开花退场。自然步当前可见高度约 153 像素。头顶名牌按标题长度收放。字体优先使用本机的 Noto Sans SC，缺少时使用微软雅黑 UI。
 
 **双击角色换包，按住左键拖动，右键打开菜单。** 实时模式可为选中的角色指定外观。离线模式还可以重播、模拟等待确认或恢复。
 
@@ -45,6 +45,8 @@ v2 包可为每项 `playback.gaits[]` 添加 `stride`，让桌面漫游按实际
 v2 包可以把 `playback.thinking` 写成片段 ID 列表，例如 `["blink", "think_thread", "think_fold"]`。每个 ID 须对应本包 `clips` 中的不同片段。每段按 `frames` 和 `fps` 给出的时长播完，再切换到下一段。单项列表会循环这一个动作。已有包使用阶段对象数组时，仍按其中的 `start`、`cues` 和可选 `period` 编排思考动作。省略此配置或使用空列表时，播放器使用本包的 `slots.waiting`。
 
 五个必需槽为 `working`、`waiting`、`attention`、`stopped`、`offline`。角色包可提供 `tool.local`、`tool.network`、`tool.local.attention` 和 `lifecycle.deleted`。`tool.local.attention` 使用与 `tool.local` 相同的锤击时钟，角色包缺少这个组合片段时会播放 `attention`。普通工具槽缺少片段时使用当前包的工作动作。v1 的思考动作取自 `slots.waiting`。
+
+v2 包可通过 `playback.localTools` 提供本地工具动作。每项用 `clip` 指定工作片段，可用 `attention`、`settle` 和 `departure` 指定对应的举手、收势或退场片段。默认走走灯包提供 `local_tool` 和 `bellows_tool`，其中风箱按 60 fps 播放 132 帧。
 
 在 v2 包里，`slots.stopped` 指向的片段可加 `countdown`。给原画留出空白镜片，播放器会在 `lens: [左, 上, 宽, 高]` 指定的图格像素区域内绘制秒数。角色入座后，从 `loopFrom` 指定的播放帧下标开始循环呼吸（下标从 0 算起）。如果镜片会随动作移动，可用 `offsets` 按 `frames` 的顺序为每个播放帧填写相对镜片位置的整数位移 `[dx, dy]`。数字使用本会话的退场时限，接入一个已停止 18 秒的会话时，按当前 60 秒时限会直接显示 42。
 
@@ -77,9 +79,18 @@ cargo run --locked --manifest-path rust/Cargo.toml
 .\rust\package.ps1
 ```
 
-点透测试在独立 Windows 桌面创建下层见证窗口。组合动作测试在独立桌面检查锤击相位和两种退出顺序。动画库测试逐项播放 35 个片段，回放测试用 `assets/samples/walklight.json` 和 `assets/packs/brasswing.json` 检查换肤和审批。测试结束后均会关闭各自的角色。完整包的文件已包含在 `assets/packs/walklight/` 中。导出动画包需要 Node、.NET Framework SDK，以及装有 Pillow 和 NumPy 的 Python。在项目根目录运行 `node rust/tools/walklight-art/build.cjs`。
+点透测试在独立 Windows 桌面创建下层见证窗口。组合动作测试在独立桌面检查锤击相位和两种退出顺序。动画库测试逐项播放 36 个片段，回放测试用 `assets/samples/walklight.json` 和 `assets/packs/brasswing.json` 检查换肤和审批。测试结束后均会关闭各自的角色。完整包的文件已包含在 `assets/packs/walklight/` 中。导出动画包需要 Node、.NET Framework SDK，以及装有 Pillow 和 NumPy 的 Python。在项目根目录运行 `node rust/tools/walklight-art/build.cjs`。
 
 「边打铁，边举手」的原始分镜在 `assets/design/walklight-forge-and-attention-reference.png`。四张透明原画收在 `assets/source/forge-attention/`。第 0 帧半握抬手，第 16 帧摊掌蓄力，第 27 帧锤面碰到热铁，第 40 帧回弹。每轮按 36 fps 播放 60 帧。要对照实际播放效果，可打开 `assets/design/walklight-forge-and-attention.gif`。更新原画后运行上述导出命令，再执行 `python rust/tools/walklight-art/test_forge_attention.py` 核对四个姿势、双手和火星时序。
+
+风箱的 [透明原画](../assets/source/bellows/master.png) 与[逐帧渲染器](../concepts/source/bellows.py) 同时用于桌面图集和[高清视频](../assets/design/walklight-actions/bellows_tool.mp4)。要单独刷新 README 动图，在仓库根运行 `python -B rust/tools/walklight-art/preview_gallery.py --bellows-only`。渲染 60 fps 视频可用 Blender 5.2 执行以下命令。
+
+```powershell
+$frames = Join-Path $env:TEMP ('walklight-bellows-' + [guid]::NewGuid().ToString('N'))
+python -B concepts/source/bellows.py assets/packs/walklight --frames $frames --width 1920
+$blender = Join-Path $env:ProgramFiles 'Blender Foundation\Blender 5.2\blender.exe'
+& $blender -b --factory-startup --python-exit-code 1 --python rust/tools/walklight-art/bellows_video.py -- $frames assets/design/walklight-actions/bellows_tool.mp4 --poster assets/design/walklight-actions/bellows_tool.png
+```
 
 桌面默认在主显示器工作区内漫游。要复测 Rust 锁屏接口投影，在安装了 x64 Windows App Runtime 1.8 的开发机上执行下列命令。它会从真实 WinMD 生成 Rust 投影，在本进程内调用提供程序接口，无需安装或重新固定小组件。
 

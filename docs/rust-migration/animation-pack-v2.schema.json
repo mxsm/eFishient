@@ -336,6 +336,22 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "localTools": {
+          "type": "array",
+          "maxItems": 64,
+          "description": "每次进入本地工具执行时选择一项。每项可以指定同一时钟下的请求输入姿势、等待收势及退场片段。",
+          "items": {
+            "type": "object",
+            "required": ["clip"],
+            "additionalProperties": false,
+            "properties": {
+              "clip": { "$ref": "#/$defs/name" },
+              "attention": { "$ref": "#/$defs/name" },
+              "settle": { "$ref": "#/$defs/name" },
+              "departure": { "$ref": "#/$defs/name" }
+            }
+          }
+        },
         "gaits": {
           "type": "array",
           "maxItems": 64,
@@ -369,5 +385,5 @@
       }
     }
   },
-  "$comment": "文件间校验由播放器执行。检查图集边界、页内格号、所有剪辑引用和时间线，lifecycle.deleted 基础片段只播放一次。每页解码最大 64 MiB，整包最大 384 MiB。"
+  "$comment": "文件间校验由播放器执行。检查图集边界、页内格号、所有剪辑引用和时间线，lifecycle.deleted 基础片段只播放一次。每页解码最大 64 MiB，整包最大 448 MiB。"
 }

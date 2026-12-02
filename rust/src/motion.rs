@@ -13,6 +13,10 @@ pub fn stopped_countdown_at(elapsed: f64) -> u64 {
 pub const TOOL_LOCAL: &str = "tool.local";
 pub const TOOL_LOCAL_ATTENTION: &str = "tool.local.attention";
 
+pub fn is_local_tool(slot: &str) -> bool {
+    matches!(slot, TOOL_LOCAL | TOOL_LOCAL_ATTENTION)
+}
+
 pub struct ClipClock {
     pub period: f64,
     pub loops: bool,
@@ -102,6 +106,14 @@ pub struct Motion {
     walks_started: u64,
     waits_started: u64,
     thinking_seed: u64,
+    local_seed: u32,
+    local_bouts: u64,
+    // The ordinal identifies a performance within the active pack, independent
+    // of the observation clock. Freeze the outgoing choice while it settles.
+    local_preference: Option<usize>,
+    local_override: Option<usize>,
+    switched_local: bool,
+    suspended_local: Option<(f64, bool)>,
     phase: f64,
     completed_cycle: bool,
     finishing_tool: bool,
@@ -136,6 +148,12 @@ impl Motion {
             walks_started: 0,
             waits_started: 1,
             thinking_seed: draw_thinking_seed(),
+            local_seed: draw_thinking_seed() as u32,
+            local_bouts: 0,
+            local_preference: None,
+            local_override: None,
+            switched_local: false,
+            suspended_local: None,
             phase: 0.0,
             completed_cycle: false,
             finishing_tool: false,
@@ -198,6 +216,40 @@ impl Motion {
 
     pub fn thinking_seed(&self) -> u64 {
         self.thinking_seed
+    }
+
+    pub fn local_tool_choice(&self) -> (u32, u64, Option<usize>) {
+        (
+            self.local_seed,
+            self.local_bouts.saturating_sub(1),
+            self.local_override,
+        )
+    }
+
+    pub fn local_tool_preference(&self) -> Option<usize> {
+        self.local_preference
+    }
+
+    pub fn set_local_tool_preference(&mut self, preference: Option<usize>) {
+        self.local_preference = preference;
+        if is_local_tool(self.playing) || self.suspended_local.is_some() {
+            self.local_override = preference;
+        }
+    }
+
+    pub fn restart_local_performance(&mut self) {
+        if let Some(saved) = &mut self.suspended_local {
+            *saved = (0.0, false);
+            return;
+        }
+        self.phase = 0.0;
+        self.slot_seconds = 0.0;
+        self.completed_cycle = false;
+        self.switched_local = true;
+    }
+
+    pub fn switched_local(&self) -> bool {
+        self.switched_local
     }
 
     /// A transport interruption can hide a wait while its original clock keeps running.
@@ -270,7 +322,7 @@ impl Motion {
             }
             Observation::Running(kind) => {
                 let slot = kind.slot();
-                if self.finishing_tool && self.playing == slot {
+                if self.finishing_tool && self.playing == slot && kind != ToolKind::Local {
                     self.phase = 0.0;
                     self.slot_seconds = 0.0;
                     self.completed_cycle = false;
@@ -372,6 +424,9 @@ impl Motion {
             walk_span: self.walk_span,
             last_stride_phase: self.last_stride_phase,
             session_seed: self.session_seed,
+            local_seed: self.local_seed,
+            local_bouts: self.local_bouts,
+            local_preference: self.local_preference,
             walks_started: self.walks_started,
             waits_started: self.waits_started,
             ..Self::new()
@@ -405,6 +460,7 @@ impl Motion {
     }
 
     fn change_slot(&mut self, slot: &'static str) {
+        self.switched_local = false;
         self.previous = self.playing;
         self.previous_phase = self.phase;
         self.active_stride = None;
@@ -415,13 +471,26 @@ impl Motion {
         } else if slot == "waiting" {
             self.waits_started = self.waits_started.wrapping_add(1);
         }
-        if !matches!(
-            (self.previous, slot),
-            (TOOL_LOCAL, TOOL_LOCAL_ATTENTION) | (TOOL_LOCAL_ATTENTION, TOOL_LOCAL)
-        ) {
-            self.phase = 0.0;
-            self.completed_cycle = false;
+        if is_local_tool(slot) {
+            if is_local_tool(self.previous) {
+                return;
+            }
+            self.local_override = self.local_preference;
+            if let Some((phase, completed)) = self.suspended_local.take() {
+                self.phase = phase;
+                self.completed_cycle = completed;
+                return;
+            }
+            self.local_bouts = self.local_bouts.wrapping_add(1);
+        } else if matches!(slot, "offline" | "attention") {
+            if is_local_tool(self.previous) {
+                self.suspended_local = Some((self.phase, self.completed_cycle));
+            }
+        } else {
+            self.suspended_local = None;
         }
+        self.phase = 0.0;
+        self.completed_cycle = false;
     }
 
     pub fn apply(&mut self, action: &Action) {
@@ -455,13 +524,13 @@ impl Motion {
                 // Only a new state or turn can reset the retirement deadline.
                 if self.playing != self.base || matches!(action, Action::Begin) {
                     self.visible = true;
-                    self.phase = 0.0;
-                    self.slot_seconds = 0.0;
                     if matches!(action, Action::Begin) && self.playing == "waiting" {
                         self.previous = "offline";
                         self.thinking_seed = draw_thinking_seed();
+                        self.phase = 0.0;
+                        self.slot_seconds = 0.0;
+                        self.completed_cycle = false;
                     }
-                    self.completed_cycle = false;
                 }
             }
             Action::Working | Action::Wait => {
@@ -518,6 +587,9 @@ impl Motion {
             } else {
                 "attention"
             });
+            if !local {
+                self.suspended_local = None;
+            }
         } else if let Some((_, kind)) = self.calls.last() {
             self.select(kind.slot());
         } else if !self.finishing_tool {

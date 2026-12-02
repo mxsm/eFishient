@@ -4,7 +4,7 @@
 
 [English](README.md) · 简体中文
 
-eFishient 是一款用 Rust 构建的 Windows 桌面宠物应用。每个选中的 Codex 会话和子 Agent 都有自己的 eFishient 角色。它思考时亮起黄灯，调用本地工具时挥锤打铁，调用网络工具时收发信号，需要你确认时就亮起红灯、举手示意。多个 Agent 并行工作时，看一眼桌面就知道谁在忙、谁在等你。
+eFishient 是一款用 Rust 构建的 Windows 桌面宠物应用。每个选中的 Codex 会话和子 Agent 都有自己的 eFishient 角色。它思考时亮起黄灯，调用本地工具时挥锤打铁或推拉风箱，调用网络工具时收发信号，需要你确认时就亮起红灯、举手示意。多个 Agent 并行工作时，看一眼桌面就知道谁在忙、谁在等你。
 
 ## Rust 桌面版（Windows x64）
 
@@ -18,14 +18,14 @@ Rust 桌面版默认接入 10 种 Codex Hook。接收器按会话汇总正在运
 | --- | --- | --- |
 | `UserPromptSubmit`、`SubagentStart` | 提交新提示词或启动子 Agent → `begin` | 新回合还没有工具运行时，亮黄灯思考。思考期间按随机顺序轮换十种动作，包括托腮眨眼和双左轮转花。 |
 | `PreModelRequest` | 即将请求模型 → `waiting`。后台上下文压缩会被过滤。 | 等模型回复时保持黄灯。若仍有工具运行或审批待处理，继续显示相应动作。 |
-| `PreToolUse` | 普通工具开始 → `tool_start` | 本地命令、文件修改（如 `exec_command`、`apply_patch`）让角色原地打铁。网页搜索、抓取（如 `web.run`）让它原地发报、接收回波。工具类别未知时，亮绿灯走路。 |
+| `PreToolUse` | 普通工具开始 → `tool_start` | 本地命令、文件修改（如 `exec_command`、`apply_patch`）让角色原地打铁或鼓风。同一段连续本地执行保持当前动作。网页搜索、抓取（如 `web.run`）让它原地发报、接收回波。工具类别未知时，亮绿灯走路。 |
 | `PreToolUse`、`PostToolUse` | 进入或结束被动等待（如 `wait_agent`、`wait_threads`、`sleep`）→ `waiting` | 只有等待时，角色亮黄灯思考。 |
-| `PreToolUse`、`PermissionRequest` | 调用 `request_user_input` 或 `request_user_input_async` 提问，或工具请求权限 → `attention` | 亮红灯、举手等你处理。同时有独立本地工具运行时，角色会**边打铁，边举手**。 |
-| `PostToolUse` | 工具或提问返回 → `tool_end` | Codex 桌面版送达异步问题卡片后，角色持续举手，直到用户处理完待答的问题。还有工具或提问时，继续显示对应动作。正常回到思考时，打铁或发报先播完当前一轮，再收势。 |
+| `PreToolUse`、`PermissionRequest` | 调用 `request_user_input` 或 `request_user_input_async` 提问，或工具请求权限 → `attention` | 亮红灯、举手等你处理。打铁时可用空着的手举手，拉风箱时先举手，问题处理完后继续鼓风。 |
+| `PostToolUse` | 工具或提问返回 → `tool_end` | Codex 桌面版送达异步问题卡片后，角色持续举手，直到用户处理完待答的问题。还有工具或提问时，继续显示对应动作。正常回到思考时，打铁、鼓风或发报先播完当前一轮，再收势。 |
 | `Stop`、`Interrupt`、`SubagentStop` | 回合完成、中断或子 Agent 停止 → `end` | 走走灯坐下，绿灯点亮对勾，黄灯闭眼微笑，红灯显示距退场还剩多少秒。持续停止满 60 秒时「灯芯开花」，随后收起。会话恢复活动时取消倒计时。 |
 | `SessionEnd` | 会话断开 → `detach` | 接收器移除这条会话的 Hook 状态。已坐下的角色沿用原有退场计时。 |
 
-**打铁时遇到弹窗。** 例如，终端正在跑测试，同一会话又发起提问，eFishient 会一手挥锤、一手举起。先回答且测试仍在跑，它放下手继续打铁。测试先结束而问题还在，它放下锤子继续举手。如果弹窗正在为这条命令本身申请执行权限，且没有其他本地工具在运行，角色只举手。
+**打铁时遇到弹窗。** 例如，终端正在跑测试并显示打铁动作，同一会话又发起提问，eFishient 会一手挥锤、一手举起。先回答且测试仍在跑，它放下手继续打铁。测试先结束而问题还在，它放下锤子继续举手。如果弹窗正在为这条命令本身申请执行权限，且没有其他本地工具在运行，角色只举手。
 
 接收器也会用同一回合的活动记录补充工具状态，例如识别由 Codex 托管的网页搜索。接收器断连时，活动角色进入「熄灯休息」。当 Codex 确认会话已永久删除时，仍在桌面上的角色从当时的姿势播放「灯芯开花」退场。[Hook 事件映射](rust/src/hook_event.rs) · [接收器状态判断](python/efishient.py) · [eFishient 动作清单](assets/packs/walklight/pack.json)
 
@@ -40,6 +40,10 @@ Rust 桌面版默认接入 10 种 Codex Hook。接收器按会话汇总正在运
 | 本地工具 · 打铁与火星（[动作分镜](assets/design/efishient-solo-forge-impact.png) · [铁花细节](assets/design/efishient-solo-forge-sparks.png)） | 网络工具 · 发报与回波 | 本地工具运行中等待输入 |
 | :---: | :---: | :---: |
 | ![eFishient 挥锤击中铁坯，铁花向两侧和上方迸开，锤头回弹时余烬越过砧沿下落](assets/design/walklight-actions/local_tool.gif) | ![eFishient 发出信号，等待回波返回](assets/design/walklight-actions/network_tool.gif) | <img src="assets/design/walklight-forge-and-attention.gif" width="180" alt="边打铁，边举手：一只手保持举起，另一只手蓄力并落锤"> |
+
+**本地工具 · 风箱炼铁。** 拉杆加速时，炭缝先亮，几股火舌从炭块之间先后升起。前推时风更强，火星越过炉沿；换向时火苗收低，炭芯仍红。右键角色，打开「本地工具动作」，可在命令执行期间选择「每次随机」「打铁与火星」或「风箱炼铁」。[观看 60 fps 视频](assets/design/walklight-actions/bellows_tool.mp4) · [查看高清静帧](assets/design/walklight-actions/bellows_tool.png)
+
+![走走灯推拉木风箱，炉里的炭火随送风起伏](assets/design/walklight-actions/bellows_tool.gif)
 
 | 回合结束 · 收工坐下 | 接收器断连 · 熄灯休息 | 停止满 60 秒 · 灯芯开花 |
 | :---: | :---: | :---: |

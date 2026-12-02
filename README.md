@@ -4,7 +4,7 @@
 
 English · [简体中文](README.zh-CN.md)
 
-eFishient is a Windows desktop pet written in Rust. Each Codex session or subagent you select gets its own character. A yellow light means it is thinking. It hammers at an anvil when a local tool runs, sends radio signals during network calls, and raises a hand with its red light on when it needs your input. When several agents are working at once, you can see which one needs you at a glance.
+eFishient is a Windows desktop pet written in Rust. Each Codex session or subagent you select gets its own character. A yellow light means it is thinking. It works the forge with a hammer or hand bellows when a local tool runs, sends radio signals during network calls, and raises a hand with its red light on when it needs your input. When several agents are working at once, you can see which one needs you at a glance.
 
 ## Rust desktop app for Windows x64
 
@@ -18,14 +18,14 @@ The Rust desktop app listens for 10 Codex hooks by default. The receiver tracks 
 | --- | --- | --- |
 | `UserPromptSubmit`, `SubagentStart` | A user submits a prompt or a subagent starts → `begin` | A fresh turn with no tool running starts with a yellow thinking light. While it thinks, the character plays ten gestures in shuffled order, including a chin-rest blink and a twin-revolver twirl. |
 | `PreModelRequest` | A model request is about to start → `waiting`. Background context compaction is filtered out. | The light stays yellow while waiting for the model. If a tool is still running or an approval is pending, the character continues the corresponding action. |
-| `PreToolUse` | A regular tool call starts → `tool_start` | Local commands and file edits such as `exec_command` and `apply_patch` bring out the hammer and anvil. Web searches and fetches such as `web.run` bring out the radio. If the tool category is unknown, the character walks with its green light on. |
+| `PreToolUse` | A regular tool call starts → `tool_start` | Local commands and file edits such as `exec_command` and `apply_patch` start a hammering or bellows performance. The character keeps the same action while the local tool runs. Web searches and fetches such as `web.run` bring out the radio. If the tool category is unknown, the character walks with its green light on. |
 | `PreToolUse`, `PostToolUse` | A passive wait such as `wait_agent`, `wait_threads`, or `sleep` starts or finishes → `waiting` | When waiting is the only activity, the character thinks with its yellow light on. |
-| `PreToolUse`, `PermissionRequest` | `request_user_input` or `request_user_input_async` asks a question, or a tool requests permission → `attention` | The red light comes on and the character raises a hand. If a separate local tool is still running, it **keeps hammering with its other hand**. |
-| `PostToolUse` | A tool or question returns → `tool_end` | On Codex Desktop, delivery of an asynchronous question leaves the hand raised until the user answers the outstanding cards. Any remaining tool or question determines the next action. When returning to thinking, the character finishes its current hammer stroke or radio cycle and puts the tool away. |
+| `PreToolUse`, `PermissionRequest` | `request_user_input` or `request_user_input_async` asks a question, or a tool requests permission → `attention` | The red light comes on and the character raises a hand. During hammering it can keep working with its free hand. During bellows work it raises its hand, then resumes pumping when the question clears. |
+| `PostToolUse` | A tool or question returns → `tool_end` | On Codex Desktop, delivery of an asynchronous question leaves the hand raised until the user answers the outstanding cards. Any remaining tool or question determines the next action. When returning to thinking, the character finishes its current hammer, bellows or radio cycle and puts the tool away. |
 | `Stop`, `Interrupt`, `SubagentStop` | A turn finishes, is interrupted, or a subagent stops → `end` | Walklight sits down. A check lights up in its green lens, its yellow lens smiles, and its red lens counts the seconds left in the 60-second wait. At zero it blooms once and disappears. New activity cancels the countdown. |
 | `SessionEnd` | The session disconnects → `detach` | The receiver drops its hook state for that session. A seated character keeps its existing departure timer. |
 
-**When a question arrives during a test run.** If a terminal is running tests and the same session asks a question, the character raises one hand and keeps hammering with the other. Answer first and it lowers its hand while the tests continue. If the tests finish first, it puts down the hammer and keeps its hand up. If the command itself is waiting for permission to start and no other local tool is running, the character simply raises its hand.
+**When a question arrives during a test run.** If a terminal is running tests with the hammering action and the same session asks a question, the character raises one hand and keeps hammering with the other. Answer first and it lowers its hand while the tests continue. If the tests finish first, it puts down the hammer and keeps its hand up. If the command itself is waiting for permission to start and no other local tool is running, the character simply raises its hand.
 
 The receiver also checks activity from the same turn to identify tools such as Codex-hosted web search. If the receiver disconnects, active characters switch off their lights and rest. When Codex confirms that a session has been permanently deleted, its character blooms from its current pose and disappears. [Hook event mapping](rust/src/hook_event.rs) · [Receiver state logic](python/efishient.py) · [eFishient animation manifest](assets/packs/walklight/pack.json)
 
@@ -40,6 +40,10 @@ These clips show the default animation pack in action. To try one on your deskto
 | Local tool · Hammer and sparks ([storyboard](assets/design/efishient-solo-forge-impact.png) · [spark detail](assets/design/efishient-solo-forge-sparks.png)) | Network tool · Signal and echo | Waiting for input while a local tool runs |
 | :---: | :---: | :---: |
 | ![eFishient strikes the hot iron. Sparks fan upward and to both sides, and embers fall past the anvil as the hammer rebounds.](assets/design/walklight-actions/local_tool.gif) | ![eFishient sends a radio signal and waits for the echo](assets/design/walklight-actions/network_tool.gif) | <img src="assets/design/walklight-forge-and-attention.gif" width="180" alt="eFishient holds one hand up while the other draws the hammer back and strikes the anvil"> |
+
+**Local tool · Hand bellows.** The charcoal brightens as the piston gains speed. Flames rise from gaps between the coals, and the stronger push lifts a spray of sparks over the rim. At each reversal the flames settle back into the bed. Open **本地工具动作** in the character menu to choose a random action, the hammer or the bellows while a command is running. [60 fps video](assets/design/walklight-actions/bellows_tool.mp4) · [Full HD still](assets/design/walklight-actions/bellows_tool.png)
+
+![Walklight pumps a wooden bellows as the charcoal and flame brighten](assets/design/walklight-actions/bellows_tool.gif)
 
 | Turn ended · Sitting down | Receiver disconnected · Lights out | Stopped for 60 seconds · Bloom |
 | :---: | :---: | :---: |

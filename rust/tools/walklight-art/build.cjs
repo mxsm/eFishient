@@ -127,6 +127,15 @@ try {
     const revolverAtlas = JSON.parse(execFileSync("python", ["-B", revolverGenerator, temp], { encoding: "utf8" }));
     result.push(revolverAtlas);
     add(dualRevolvers, "双左轮转花", "waiting", revolverAtlas.frames.length, dualFps, false);
+    const bellows = JSON.parse(execFileSync("python", ["-B", path.join(project, "concepts/source/bellows.py"), temp],
+        { encoding: "utf8" }));
+    result.push(bellows);
+    add("bellows_tool", "风箱炼铁", "bellows_tool", bellows.frames.length, bellows.fps, true);
+    playback.localTools = [
+        { clip: slots["tool.local"], attention: combined, settle: playback.settles["tool.local"],
+            departure: playback.departures["tool.local"] },
+        { clip: "bellows_tool" },
+    ];
     const pages = [], clips = {};
     let decodedBytes = 0;
     for (const [i, take] of takes.entries()) {
@@ -152,7 +161,7 @@ try {
         clips[name] = { label: take.label, group, page: i, frames, fps: take.fps, loop: take.loop };
         if (take.mode === "seated") clips[name].countdown = seated.countdown;
     }
-    if (decodedBytes > 416 * 1024 * 1024) throw Error("Decoded pack exceeds 416 MiB: " + decodedBytes);
+    if (decodedBytes > 448 * 1024 * 1024) throw Error("Decoded pack exceeds 448 MiB: " + decodedBytes);
     fs.mkdirSync(destination, { recursive: true });
     for (const page of pages) fs.copyFileSync(path.join(temp, page.atlas), path.join(destination, page.atlas));
     const pack = { schemaVersion: 2, id: "walklight-full", name: "走走灯 · 完整动画", pages, slots, clips, playback };

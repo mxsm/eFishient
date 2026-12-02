@@ -1,6 +1,6 @@
 use crate::{
-    animation::Playback,
-    motion::{Motion, TOOL_LOCAL, TOOL_LOCAL_ATTENTION},
+    animation::{LocalTool, Playback},
+    motion::{Motion, TOOL_LOCAL, TOOL_LOCAL_ATTENTION, is_local_tool},
 };
 use image::codecs::png::PngDecoder;
 use image::{DynamicImage, ImageDecoder, Limits};
@@ -18,7 +18,7 @@ const DELETED: &str = "lifecycle.deleted";
 const MANIFEST_LIMIT: u64 = 1024 * 1024;
 const PNG_FILE_LIMIT: u64 = 48 * 1024 * 1024;
 const PAGE_LIMIT: u64 = 64 * 1024 * 1024;
-const PACK_LIMIT: u64 = 416 * 1024 * 1024;
+const PACK_LIMIT: u64 = 448 * 1024 * 1024;
 const MAX_PAGES: usize = 64;
 
 #[derive(Deserialize)]
@@ -169,6 +169,7 @@ pub struct Pack {
     slots: BTreeMap<String, String>,
     clips: BTreeMap<String, Clip>,
     playback: Playback,
+    pub local_tool_preference: Option<usize>,
 }
 
 fn read_limited(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
@@ -417,6 +418,7 @@ impl Pack {
             slots: manifest.slots,
             clips: manifest.clips,
             playback: manifest.playback,
+            local_tool_preference: None,
         })
     }
 
@@ -472,7 +474,12 @@ impl Pack {
         {
             return Some((id, phase));
         }
-        if motion.slot() == TOOL_LOCAL_ATTENTION && !self.slots.contains_key(TOOL_LOCAL_ATTENTION) {
+        if is_local_tool(motion.slot())
+            && let Some(clip) = self.local_visual(motion, motion.slot())
+        {
+            return Some((clip, motion.phase()));
+        }
+        if motion.slot() == TOOL_LOCAL_ATTENTION {
             let id = self.slot_clip("attention")?;
             let age = motion.slot_seconds() / self.clip_duration(id)?;
             let phase = if self.clip_loops(id) {
@@ -487,12 +494,58 @@ impl Pack {
             .or_else(|| self.slot_clip(motion.slot()).map(|id| (id, motion.phase())))
     }
 
-    pub fn forge_transition(&self, motion: &Motion) -> Option<(Frame, f64)> {
-        if !self.slots.contains_key(TOOL_LOCAL_ATTENTION) {
-            return None;
+    pub fn local_tools(&self) -> &[LocalTool] {
+        self.playback.local_tools()
+    }
+
+    /// Keep the outgoing local artwork selected through its settle and departure.
+    /// Only a deliberate live preference change can restart a running performance.
+    pub fn sync_local_preference(&self, motion: &mut Motion) {
+        if motion.local_tool_preference() == self.local_tool_preference {
+            return;
         }
+        let old = self.playback.local_tool(motion).map(|tool| &tool.clip);
+        motion.set_local_tool_preference(self.local_tool_preference);
+        if old != self.playback.local_tool(motion).map(|tool| &tool.clip) {
+            motion.restart_local_performance();
+        }
+    }
+
+    fn local_visual(&self, motion: &Motion, slot: &str) -> Option<&str> {
+        if let Some(tool) = self.playback.local_tool(motion) {
+            return match slot {
+                TOOL_LOCAL => Some(&tool.clip),
+                TOOL_LOCAL_ATTENTION => tool.attention.as_deref(),
+                _ => None,
+            };
+        }
+        if slot == TOOL_LOCAL_ATTENTION {
+            self.slots.get(slot).map(String::as_str)
+        } else {
+            self.slot_clip(slot)
+        }
+    }
+
+    pub fn needs_tool_fade(&self, motion: &Motion) -> bool {
+        let Some(tool) = self.playback.local_tool(motion) else {
+            return false;
+        };
+        motion.switched_local()
+            || (motion.slot() == "waiting"
+                && motion.previous_slot() == TOOL_LOCAL
+                && tool.settle.is_none())
+            || (motion.slot() == TOOL_LOCAL
+                && motion.previous_slot() == TOOL_LOCAL_ATTENTION
+                && tool.attention.is_none())
+    }
+
+    pub fn forge_transition(&self, motion: &Motion) -> Option<(Frame, f64)> {
         let (previous, phase, progress) = motion.forge_transition()?;
-        Some((self.clip_frame(self.slot_clip(previous)?, phase)?, progress))
+        self.local_visual(motion, TOOL_LOCAL_ATTENTION)?;
+        Some((
+            self.clip_frame(self.local_visual(motion, previous)?, phase)?,
+            progress,
+        ))
     }
 
     pub fn timing(&self, motion: &Motion) -> (f64, bool) {
@@ -774,6 +827,168 @@ mod tests {
         Pack::decode(Manifest::parse(value.to_string().as_bytes())?, |_| {
             Ok(png.to_vec())
         })
+    }
+
+    fn local_tool_pack() -> Value {
+        let mut doc = json!({
+            "schemaVersion":2, "name":"tools", "id":"tools",
+            "pages":[{"atlas":"atlas.png","frameSize":[2,1],"columns":2}],
+            "slots":sample()["slots"],
+            "clips":{},
+            "playback":{
+                "localTools":[{"clip":"forge","attention":"raised","settle":"cool","departure":"forge_exit"},{"clip":"pump"}],
+                "settles":{"tool.local":"cool"},
+                "departures":{"tool.local":"forge_exit"}
+            }
+        });
+        for (id, fps, loops) in [
+            ("s", 4, true),
+            ("forge", 2, true),
+            ("pump", 1, true),
+            ("raised", 2, true),
+            ("cool", 8, false),
+            ("forge_exit", 4, false),
+            ("generic_exit", 8, false),
+        ] {
+            doc["clips"][id] = json!({"page":0, "frames":[0,1], "fps":fps, "loop":loops});
+        }
+        doc["slots"]["tool.local"] = json!("forge");
+        doc["slots"]["tool.local.attention"] = json!("raised");
+        doc["slots"]["lifecycle.deleted"] = json!("generic_exit");
+        doc
+    }
+
+    #[test]
+    fn local_tools_shuffle_per_bout_and_keep_the_selected_clock_through_snapshots_and_approval() {
+        use crate::motion::{Observation, ToolKind};
+        let pack = decode(&local_tool_pack(), &tiny_png()).unwrap();
+        let run = Observation::Running(ToolKind::Local);
+        let mut m = Motion::for_session("own clock");
+        let mut previous = None;
+        for _ in 0..5 {
+            m.observe(run);
+            let id = pack.presentation(&m).unwrap().0;
+            assert_ne!(previous, Some(id));
+            let (period, _) = pack.timing(&m);
+            assert_eq!(period, if id == "forge" { 1.0 } else { 2.0 });
+            m.advance(period / 4.0, |s| pack.timing(s));
+            m.observe(run);
+            m.observe(Observation::Completed(Some(ToolKind::Local)));
+            m.observe(run); // A new call arrived while the last stroke was settling.
+            assert_eq!(pack.presentation(&m), Some((id, 0.25)));
+            m.observe(Observation::Offline);
+            m.advance(0.3, |s| pack.timing(s));
+            m.observe(run);
+            assert_eq!(pack.presentation(&m), Some((id, 0.25)));
+            m.observe(Observation::AttentionWithLocalTool);
+            assert_eq!(
+                pack.presentation(&m).unwrap().0,
+                if id == "forge" { "raised" } else { "s" }
+            );
+            assert_eq!(pack.timing(&m).0, period);
+            m.advance(period / 4.0, |s| pack.timing(s));
+            m.observe(run);
+            assert_eq!(pack.presentation(&m), Some((id, 0.5)));
+            m.observe(Observation::Waiting);
+            m.advance(period / 2.0, |s| pack.timing(s));
+            assert_eq!(m.slot(), "waiting");
+            assert_eq!(
+                pack.presentation(&m).unwrap().0,
+                if id == "forge" { "cool" } else { "s" }
+            );
+            assert_eq!(pack.needs_tool_fade(&m), id == "pump");
+            previous = Some(id);
+        }
+    }
+
+    #[test]
+    fn live_tool_choice_switches_current_work_and_preserves_the_outgoing_pose() {
+        use crate::motion::{Action, Observation, ToolKind};
+        let mut pack = decode(&local_tool_pack(), &tiny_png()).unwrap();
+        let run = Observation::Running(ToolKind::Local);
+        for (target, exit) in [(1, "generic_exit"), (0, "forge_exit")] {
+            let mut m = Motion::for_session("live switch");
+            pack.local_tool_preference = Some(1 - target);
+            pack.sync_local_preference(&mut m);
+            m.observe(run);
+            m.advance(0.4, |s| pack.timing(s));
+            pack.local_tool_preference = Some(target);
+            pack.sync_local_preference(&mut m);
+            assert_eq!(
+                pack.presentation(&m),
+                Some((if target == 0 { "forge" } else { "pump" }, 0.0))
+            );
+            assert!(m.switched_local());
+            m.advance(0.25, |s| pack.timing(s));
+            let phase = m.phase();
+            pack.sync_local_preference(&mut m);
+            assert_eq!(m.phase(), phase);
+            m.apply(&Action::Delete);
+            pack.local_tool_preference = Some(1 - target);
+            pack.sync_local_preference(&mut m);
+            assert_eq!(pack.presentation(&m).unwrap().0, exit);
+        }
+    }
+
+    #[test]
+    fn approval_does_not_carry_a_finished_call_into_the_next_local_performance() {
+        use crate::motion::{Action, ToolKind};
+        let pack = decode(&local_tool_pack(), &tiny_png()).unwrap();
+        let mut motion = Motion::new();
+        let start = |id: &str| Action::ToolStart {
+            call: id.into(),
+            kind: ToolKind::Local,
+        };
+        motion.apply(&start("a"));
+        let first = pack.presentation(&motion).unwrap().0;
+        motion.advance(0.4, |m| pack.timing(m));
+        motion.apply(&Action::RequestInput);
+        motion.apply(&Action::ToolEnd { call: "a".into() });
+        assert_eq!(motion.slot(), "attention");
+        motion.apply(&start("b"));
+        assert_eq!(motion.slot(), TOOL_LOCAL_ATTENTION);
+        motion.apply(&Action::Resume);
+        let (second, phase) = pack.presentation(&motion).unwrap();
+        assert_ne!(first, second);
+        assert_eq!(phase, 0.0);
+    }
+
+    #[test]
+    fn a_manual_change_during_interruption_starts_the_replacement_at_its_own_first_frame() {
+        use crate::motion::{Observation, ToolKind};
+        let run = Observation::Running(ToolKind::Local);
+        for interruption in [Observation::Attention, Observation::Offline] {
+            let mut pack = decode(&local_tool_pack(), &tiny_png()).unwrap();
+            let mut motion = Motion::new();
+            pack.local_tool_preference = Some(0);
+            pack.sync_local_preference(&mut motion);
+            motion.observe(run);
+            motion.advance(0.4, |m| pack.timing(m));
+            motion.observe(interruption);
+            motion.advance(0.2, |m| pack.timing(m));
+            let age = motion.slot_seconds();
+            pack.local_tool_preference = Some(1);
+            pack.sync_local_preference(&mut motion);
+            assert_eq!(motion.slot_seconds(), age);
+            motion.observe(run);
+            assert_eq!(pack.presentation(&motion), Some(("pump", 0.0)));
+        }
+    }
+
+    #[test]
+    fn local_tool_metadata_rejects_duplicate_or_missing_clips() {
+        let original = local_tool_pack();
+        for bad in [
+            json!([{"clip":"forge"},{"clip":"forge"}]),
+            json!([{"clip":"missing"}]),
+            json!([{"clip":"forge","attention":null}]),
+            json!([{"clip":"forge","settle":"typo"}]),
+            json!([{"clip":"pump","departure":"typo"}]),
+        ] {
+            let mut doc = original.clone();
+            doc["playback"]["localTools"] = bad;
+            assert!(Manifest::parse(doc.to_string().as_bytes()).is_err());
+        }
     }
 
     #[test]

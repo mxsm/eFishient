@@ -62,6 +62,7 @@ pub(super) struct Avatar {
 enum Transition {
     Departure,
     Plant,
+    ToolChange,
     Seat,
     Rise,
 }
@@ -234,6 +235,7 @@ impl Avatar {
             y: bounds.top + (y * spany as f64).round() as i32,
         };
         let current = &packs[selected];
+        current.sync_local_preference(motion);
         let preview_age = preview.and_then(|p| p.seated_elapsed(current));
         let preview_departing = preview_age.is_some_and(|s| s >= crate::motion::STOPPED_TIMEOUT);
         let mut visual = match preview {
@@ -290,6 +292,12 @@ impl Avatar {
         const SEAT_SECONDS: f64 = 0.14;
         let transition = if departing {
             Some(Transition::Departure)
+        } else if preview.is_none()
+            && !reduce
+            && motion.slot_seconds() < SEAT_SECONDS
+            && current.needs_tool_fade(motion)
+        {
+            Some(Transition::ToolChange)
         } else if preview.is_none()
             && !reduce
             && matches!(motion.slot(), crate::motion::TOOL_LOCAL | "tool.network")
@@ -394,8 +402,10 @@ impl Avatar {
                 ((departure_time - reading_hold) / mix_len).clamp(0.0, 1.0)
             } else if transition == Some(Transition::Plant) {
                 (motion.slot_seconds() / PLANT_SECONDS).clamp(0.0, 1.0)
-            } else if matches!(transition, Some(Transition::Seat | Transition::Rise))
-                && self.captured_pose.is_some()
+            } else if matches!(
+                transition,
+                Some(Transition::Seat | Transition::Rise | Transition::ToolChange)
+            ) && self.captured_pose.is_some()
             {
                 let t = (motion.slot_seconds() / SEAT_SECONDS).clamp(0.0, 1.0);
                 t * t * (3.0 - 2.0 * t)

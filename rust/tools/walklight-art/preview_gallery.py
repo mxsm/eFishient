@@ -113,12 +113,14 @@ def save_stopped_gallery(directory):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--stopped-only", action="store_true", help="refresh only the native seated countdown views")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--stopped-only", action="store_true", help="refresh only the native seated countdown views")
+    selection.add_argument("--bellows-only", action="store_true", help="refresh only the bellows thumbnail")
     args = parser.parse_args()
     pack = json.loads((PACK / "pack.json").read_text(encoding="utf-8"))
     OUTPUT.mkdir(parents=True, exist_ok=True)
     native_countdown = "countdown" in pack["clips"]["stopped"]
-    if native_countdown:
+    if native_countdown and not args.bellows_only:
         if sys.platform == "win32":
             with tempfile.TemporaryDirectory() as directory:
                 save_stopped_gallery(Path(directory))
@@ -129,6 +131,8 @@ def main():
     if args.stopped_only:
         return
     for name, clip in pack["clips"].items():
+        if args.bellows_only and name != "bellows_tool":
+            continue
         if native_countdown and name in ("stopped", "delete_stopped"):
             continue
         if name == "local_tool_attention":
@@ -139,6 +143,10 @@ def main():
             if name in STILLS:
                 cell = clip["frames"][STILLS[name]]
                 render_frame(atlas, page, cell).save(OUTPUT / f"{name}.png", optimize=True)
+            elif name == "bellows_tool":
+                # GIF delays are centiseconds. Use a 30 fps thumbnail for browsers;
+                # the pack and the HD video retain every 60 fps exposure.
+                save_gif(OUTPUT / f"{name}.gif", atlas, page, clip, 0, 30, size=tuple(page["frameSize"]))
             elif name == "think_dual_revolvers":
                 # Keep both short flashes and the four-second live waiting loop intact.
                 save_gif(OUTPUT / f"{name}.gif", atlas, page, clip, 0, clip["fps"],
