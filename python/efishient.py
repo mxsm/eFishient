@@ -185,6 +185,16 @@ class Session:
 
     def display(self, now, codex, history):
         same_live_turn = history and self.turn and self.turn == history["turn"] and not self.ended
+        if (codex and history and history["state"] == "attention" and not self.turn and not self.prompts
+                and (not self.ended or history["updated"] > self.updated)):
+            # An unscoped hook cannot attribute its hammer to the observed question's turn.
+            return history
+        if same_live_turn and self.prompts:
+            for call in history.get("resolved_questions", ()):
+                key = ("call", call)
+                if key in self.prompts and codex_asks_user(self.prompts[key].tool):
+                    del self.prompts[key]
+                    self.closed.add(call)
         if same_live_turn and self.calls:
             # If the native post-hook was lost, an explicit output for exactly
             # that call is also final. Never match by generic name or timing alone.
@@ -198,7 +208,8 @@ class Session:
                         self.tool_boundary = stamp
                         self.recent_tool = not codex_passive_tool(name)
                         self.recent_kind = codex_tool_kind(name)
-        state = self.state()
+        # A desktop async call can return to the model long before the user answers.
+        state = "attention" if same_live_turn and history["state"] == "attention" else self.state()
         kind = observation = None
         active_at = 0
         if state == "attention" and codex:
@@ -224,9 +235,9 @@ class Session:
         # A child can finish without a Stop hook from an older installation.
         # SQLite records completion to the nearest second.
         if (same_live_turn and history["state"] == "stopped" and history["updated"] + 1 >= self.updated
-                and (not self.prompts or history.get("subagent"))):
+                and (all(codex_asks_user(p.tool) for p in self.prompts.values()) or history.get("subagent"))):
             return history
-        if same_live_turn and not self.prompts:
+        if same_live_turn and state != "attention":
             at = history.get("tool_at")
             if at is not None:
                 running = history["observation"] == "running_tool"
