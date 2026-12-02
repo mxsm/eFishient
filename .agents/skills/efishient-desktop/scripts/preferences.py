@@ -22,10 +22,10 @@ MAX_SIZE = 2 * 1024 * 1024  # The native reader ignores larger files.
 
 def coordinate(value):
     if not re.fullmatch(r"[+-]?[0-9]+", value.strip()):
-        raise ValueError("坐标必须为整数。")
+        raise ValueError("Coordinates must be integers.")
     number = int(value)
     if not -(2**31) <= number < 2**31:
-        raise ValueError("坐标超出 Windows 的 32 位范围。")
+        raise ValueError("Coordinate is outside the Windows signed 32-bit range.")
     return number
 
 
@@ -36,7 +36,7 @@ def read_settings(path):
     except FileNotFoundError:
         raw = b""
     if len(raw) > MAX_SIZE:
-        raise ValueError(f"{path} 已超过原生设置的 2 MiB 上限。")
+        raise ValueError(f"{path} exceeds the app's 2 MiB settings file limit.")
     return raw.decode("utf-8-sig").splitlines(keepends=True), raw.startswith(codecs.BOM_UTF8)
 
 
@@ -62,7 +62,7 @@ def setting(line):
 
 def summary(path, lines):
     result = dict(path=str(path), paused=None, roam=None, walkers=None, lockwidget=False, position=None, hidden=[],
-                  defaults="null 表示未保存，由应用决定。")
+                  defaults="A null value means the app uses its default for that setting.")
     hidden = {}
     for line in lines:
         key, value = setting(line)
@@ -111,7 +111,7 @@ def edit(lines, args):
 
 def windows_api():
     if os.name != "nt":
-        raise OSError("修改桌面设置需要在 Windows 上检查eFishient 经典版的运行状态。")
+        raise OSError("Changing settings requires Windows to check whether eFishient Classic is running.")
     api = ctypes.WinDLL("kernel32", use_last_error=True)
     signatures = {
         "OpenEventW": (wintypes.HANDLE, [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]),
@@ -130,7 +130,8 @@ def require_closed(api):
     event = api.OpenEventW(0x00100000, False, GUI_EVENT)  # SYNCHRONIZE; never signal it.
     if event:
         api.CloseHandle(event)
-        raise ValueError("eFishient 经典版正在运行。请用窗口菜单修改，或先在“更多”里选“退出 eFishient”再执行 set。")
+        raise ValueError("eFishient Classic is running. Use the window menu to change settings, "
+                         "or choose More (更多) > Exit eFishient (退出 eFishient) before running set.")
     error = ctypes.get_last_error()
     if error != 2:  # ERROR_FILE_NOT_FOUND
         raise ctypes.WinError(error)
@@ -144,7 +145,7 @@ def writer(api):
     try:
         status = api.WaitForSingleObject(mutex, 5000)
         if status == 258:
-            raise TimeoutError("另一个设置写入操作正在进行，请稍后重试。")
+            raise TimeoutError("Another process is saving settings. Try again shortly.")
         if status not in (0, 128):  # acquired or abandoned
             raise ctypes.WinError(ctypes.get_last_error())
         try:
@@ -158,7 +159,7 @@ def writer(api):
 def save(path, lines, bom, api):
     data = (codecs.BOM_UTF8 if bom else b"") + "".join(lines).encode("utf-8")
     if len(data) > MAX_SIZE:
-        raise ValueError("修改后的设置超出原生应用可读取的 2 MiB。")
+        raise ValueError("The updated settings exceed the app's 2 MiB file limit.")
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     try:
@@ -177,11 +178,13 @@ def save(path, lines, bom, api):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command")
-    commands.add_parser("show", help="显示已保存的设置")
-    change = commands.add_parser("set", help="原生窗口关闭后修改指定设置")
+    commands.add_parser("show", help="show saved settings")
+    change = commands.add_parser("set", help="change selected settings after closing eFishient Classic")
     change.add_argument("--roam", choices=("on", "off"))
-    change.add_argument("--walkers", choices=("on", "off"), help="开启桌面散步，或关闭以使用列表面板")
-    change.add_argument("--lock-widget", choices=("on", "off"), help="发布或停止发布锁屏状态卡的会话数量摘要")
+    change.add_argument("--walkers", choices=("on", "off"),
+                        help="show walking characters (on) or the session list (off)")
+    change.add_argument("--lock-widget", choices=("on", "off"),
+                        help="turn session-count updates for the lock screen card on or off")
     change.add_argument("--pause", choices=("on", "off"))
     change.add_argument("--position", type=coordinate, nargs=2, metavar=("X", "Y"))
     change.add_argument("--hide", metavar="ID", action="append", default=[])
@@ -189,13 +192,13 @@ def main():
     args = parser.parse_args()
     appdata = os.environ.get("LOCALAPPDATA", "")
     if not Path(appdata).is_absolute():
-        parser.error("LOCALAPPDATA 必须是本机用户的绝对路径。")
+        parser.error("LOCALAPPDATA must be an absolute path for the current Windows user.")
     path = Path(appdata) / "StackLamp" / "desktop.settings"
     if args.command == "set":
         if not any((args.roam, args.walkers, args.pause, args.lock_widget, args.position, args.hide, args.show)):
-            change.error("请至少指定一项设置。")
+            change.error("Specify at least one setting to change.")
         if "" in args.hide + args.show or set(args.hide).intersection(args.show):
-            change.error("请使用非空的完整会话 ID，同一 ID 只能选择显示或隐藏。")
+            change.error("Use a nonempty, full session ID. Each ID can appear in only one of --show or --hide.")
         api = windows_api()
         with writer(api):
             require_closed(api)
@@ -215,4 +218,4 @@ if __name__ == "__main__":
     try:
         main()
     except (OSError, ValueError) as error:
-        sys.exit(f"错误：{error}")
+        sys.exit(f"Error: {error}")

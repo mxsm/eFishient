@@ -29,32 +29,32 @@ def unique_object(pairs):
     result = {}
     for key, value in pairs:
         if key in result:
-            raise ValueError(f"重复的 JSON 键 {key!r}")
+            raise ValueError(f"Duplicate JSON key {key!r}.")
         result[key] = value
     return result
 
 
 def invalid_constant(value):
-    raise ValueError(f"无效的 JSON 数字 {value!r}")
+    raise ValueError(f"Invalid JSON number {value!r}.")
 
 
 def parse(raw):
     data = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=unique_object, parse_constant=invalid_constant)
     if not isinstance(data, dict) or not isinstance(data.get("hooks", {}), dict):
-        raise ValueError("配置根节点和 hooks 都必须是 JSON 对象。")
+        raise ValueError("The configuration root and the hooks field must both be JSON objects.")
     for event, groups in data.get("hooks", {}).items():
         if not isinstance(groups, list):
-            raise ValueError(f"{event} 必须是分组数组。")
+            raise ValueError(f"{event} must contain an array of hook groups.")
         for group in groups:
             if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
-                raise ValueError(f"{event} 的各组都需要 hooks 数组。")
+                raise ValueError(f"Each {event} group must contain a hooks array.")
             if group.get("matcher") is not None and not isinstance(group["matcher"], str):
-                raise ValueError(f"{event} 的 matcher 必须是字符串。")
+                raise ValueError(f"The matcher for {event} must be a string.")
             for handler in group["hooks"]:
                 if not isinstance(handler, dict) or not isinstance(handler.get("type"), str):
-                    raise ValueError(f"{event} 的处理器缺少有效的 type。")
+                    raise ValueError(f"Each {event} handler must have a string type field.")
                 if handler["type"] == "command" and not isinstance(handler.get("command"), str):
-                    raise ValueError(f"{event} 的 command 处理器缺少有效的命令。")
+                    raise ValueError(f"Each {event} command handler must have a string command field.")
     return data
 
 
@@ -203,7 +203,7 @@ def publish(path, previous, data, backup=False):
             if previous is not None:
                 stage.chmod(stat.S_IMODE(path.stat().st_mode))
             if read_existing(path) != previous:
-                raise ValueError("配置已被其他程序修改，请重新预览。")
+                raise ValueError("Another process changed the configuration. Run the preview again.")
             saved = None
             if backup and previous is not None:
                 with tempfile.NamedTemporaryFile(dir=path.parent, prefix=path.name + ".efishient-",
@@ -213,7 +213,7 @@ def publish(path, previous, data, backup=False):
                     os.fsync(out.fileno())
                     saved = Path(out.name)
                 if read_existing(path) != previous:
-                    raise ValueError("配置已被其他程序修改，请重新预览。")
+                    raise ValueError("Another process changed the configuration. Run the preview again.")
             if previous is None:
                 # Use a no-overwrite publication even if another creator arrives
                 # between the final read above and the rename.
@@ -238,18 +238,19 @@ def main():
                         help="recognize handlers from a previous installation in this directory")
     args = parser.parse_args()
     if args.legacy_root and not args.rust_hook:
-        parser.error("--legacy-root 必须与 --rust-hook 一起使用")
+        parser.error("--legacy-root requires --rust-hook")
     home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
     target = ((ROOT / ".codex" if args.scope == "project" else home) / "hooks.json").resolve()
     try:
         previous = read_existing(target)
         data = {} if previous is None else parse(previous)
-        print(f"目标：{target}")
-        print("仅比较所选范围。另一配置层如已注册同一命令，请只保留一处，以免事件重复。")
+        print(f"Target: {target}")
+        print("This check covers only the selected scope. If both scopes register the same command, "
+              "keep it in one scope to avoid duplicate events.")
         if args.rust_hook:
             exe = args.rust_hook.resolve(strict=True)
             if not exe.is_file() or exe.name.lower() != "efishient-hook.exe":
-                raise ValueError("--rust-hook 需要指向 eFishient-Hook.exe")
+                raise ValueError("--rust-hook must point to eFishient-Hook.exe")
             command = rust_command(exe)
             changes = migrate_rust(data, command, legacy_commands(exe, args.legacy_root))
         else:
@@ -258,21 +259,22 @@ def main():
             command = next(iter(generated["hooks"].values()))[0]["hooks"][0]["command"]
             changes = {"add": merge(data, generated)}
         if not any(changes.values()):
-            print("当前配置已包含全部处理器。")
+            print("The configuration already includes all handlers.")
             return
-        print("处理器命令：" + command)
-        for action, label in [("replace", "待切换"), ("deduplicate", "待去重"), ("add", "待添加")]:
+        print("Handler command: " + command)
+        for action, label in [("replace", "Replace handlers for"), ("deduplicate", "Deduplicate handlers for"),
+                              ("add", "Add handlers for")]:
             if changes.get(action):
-                print(label + "的事件：" + "、".join(changes[action]))
+                print(label + ": " + ", ".join(changes[action]))
         if args.apply:
             saved = publish(target, previous, data, backup=bool(args.rust_hook))
             if saved:
-                print(f"原配置备份：{saved}")
-            print("已写入。在 Codex 的 Hooks 设置或 /hooks 中审阅变更项。")
+                print(f"Original configuration backed up to {saved}")
+            print("Changes saved. Review them in Codex Hooks settings or with /hooks.")
         else:
-            print("仅预览。加上 --apply 可写入。")
+            print("Preview only. Run with --apply to save these changes.")
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
-        parser.exit(1, f"处理 {target} 失败：{exc}\n")
+        parser.exit(1, f"Could not process {target}: {exc}\n")
 
 
 if __name__ == "__main__":
