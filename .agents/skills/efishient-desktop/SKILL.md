@@ -1,66 +1,100 @@
 ---
 name: efishient-desktop
-description: 在 Windows 上启动、配置和排查 eFishient Rust 桌面角色，选择 Codex 会话、接入审批 Hook、预览动画或构建便携包。也支持 eFishient 经典版和 Windows 11 锁屏状态卡。
+description: Install and run the eFishient Rust desktop pet on Windows x64, follow live Codex sessions, preview animations, or configure approval hooks. Use when building eFishient from source, checking its compiler and packaging requirements, or troubleshooting a missing character. Includes guides for eFishient Classic and the Windows 11 lock-screen widget.
 ---
 
-# eFishient 桌面版
+# eFishient Desktop
 
-默认使用 Windows x64 的 Rust 版。
+Use the Rust edition for Windows x64 by default. The checkout and the extracted portable app both include this skill under `.agents/skills/efishient-desktop/`. Open either folder in Codex and ask `Use $efishient-desktop to start eFishient and check which sessions it sees.` If the app is installed elsewhere, include its folder path.
 
-| 任务 | 入口 |
-| --- | --- |
-| 跟随真实 Codex 会话 | 从用户指定的安装位置启动 `eFishient.exe`。源码仓库的默认解压位置是 `dist/eFishient-Windows-x64/`。 |
-| 只看角色动画 | 在 Rust 包根运行 `.\eFishient.exe --demo`。只有源码时，在仓库根运行 `cargo run --locked --manifest-path rust/Cargo.toml -- --demo`。离线演示可独立运行。 |
-| 经典版悬浮窗、会话列表、批量偏好 | 使用 [经典版指南](references/classic.md)。 |
-| 安装、固定或排查 Windows 11 锁屏卡片 | 使用 [锁屏指南](references/lock-screen.md)。Rust 桌面可以给已启用的卡片发布所选会话的状态。 |
+## Install and launch the portable app
 
-## 实时会话
+The portable ZIP includes both executables, animation packs, and a private Python runtime for the receiver. You can run it on a Windows x64 PC without installing Rust or Python.
 
-双击完整解压的 `eFishient.exe` 会启动实时模式。再次启动会打开已有实例的托盘菜单。点击通知区域里的 eFishient 图标勾选会话。标题相同时，用菜单显示的 ID 后缀与接收器返回的完整 ID 对照。隐藏角色后，可以在同一菜单中重新勾选。Rust 把隐藏列表保存在 `%LOCALAPPDATA%\eFishient\rust-hidden.json`，首次使用会读取旧版保存的选择。
+Open PowerShell in the folder containing `eFishient-Windows-x64.zip`. Set the extraction destination to the parent folder where you want to keep the app. This example installs it under the current directory.
 
-托盘菜单的「最多显示的会话数」控制桌面上的角色数量，0 表示不限，也是默认值。超出上限时优先显示需要回应和工作中的会话，空位自动补上。重启会从 `%LOCALAPPDATA%\eFishient\rust-display.json` 恢复上限。
+```powershell
+Expand-Archive -LiteralPath .\eFishient-Windows-x64.zip -DestinationPath .
+Set-Location .\eFishient-Windows-x64
+.\eFishient.exe
+```
 
-排查「托盘有图标，桌面没有角色」时，检查会话是否已出现、是否勾选，以及显示名额是否已满。下面的只读查询分别报告两个本机端口的连接和会话。两个端口可能报告同一个会话，汇总时按完整 `session` 去重。
+For an existing installation, launch `eFishient.exe` from its extracted folder. Keep `packs/`, `receiver/`, and `.agents/` beside the executables. Live mode reuses an available receiver and starts one when needed. Launching the app again opens the running instance's tray menu.
+
+## Use the desktop pet
+
+- **Follow a session.** Click the eFishient tray icon. New sessions are checked by default. Leave a checked entry selected to follow it, or click an unchecked entry to show its character. For duplicate titles, match the ID suffix against the receiver's full `session` ID.
+- **Limit the number of pets.** Choose **最多显示的会话数** (maximum visible sessions) in the tray menu. The default is `0` for unlimited. With a limit, sessions waiting for input have priority, followed by working sessions.
+- **Preview an animation.** From the portable folder, run `.\eFishient.exe --demo` for an offline demo. In live mode, right-click a pet and choose **预览动作** (preview action). Select **跟随 Codex 会话** (follow Codex session) to return to live activity.
+- **Change the forge action.** For the Walklight character, open **本地工具动作** (local tool action) in the tray or character menu. Choose **打铁与火星** (hammer and sparks), **风箱炼铁** (bellows), or **每次随机** (choose randomly each time).
+
+### Check the live receiver
+
+If the tray icon appears but a pet is missing, check the default receiver on port `8765` and the companion port `8766`. Run this in a separate PowerShell window.
 
 ```powershell
 foreach ($port in 8765, 8766) {
     try {
-        $snapshot = Invoke-RestMethod "http://127.0.0.1:$port/api/state" -TimeoutSec 2 -ErrorAction Stop
+        $state = Invoke-RestMethod "http://127.0.0.1:$port/api/state" -TimeoutSec 2 -ErrorAction Stop
     } catch {
-        "端口 $port 未返回状态"
+        "Port $port did not respond"
         continue
     }
-    if ($snapshot.PSObject.Properties.Name -notcontains 'session_states') {
-        "端口 $port 的响应缺少 session_states"
+    if ($state.PSObject.Properties.Name -notcontains 'session_states') {
+        "Port $port returned an unexpected response"
         continue
     }
-    $rows = @($snapshot.session_states | Where-Object source -eq 'codex')
-    "端口 $port 返回 $($rows.Count) 个 Codex 会话"
-    $rows | Select-Object session_title, session, state, tool_kind
+    $sessions = @($state.session_states | Where-Object source -eq 'codex')
+    "Port $port reported $($sessions.Count) Codex sessions"
+    $sessions | Select-Object session_title, session, state, tool_kind
 }
 ```
 
-接收器可达但列表为空时，观察一个正在运行的 Codex 回合。两个端口都无法连接时，检查 Rust 包里的 `receiver/efishient.py` 和 `receiver/runtime/pythonw.exe` 是否齐全。源码调试使用 `cargo run --locked --manifest-path rust/Cargo.toml`，可复用已解压 Rust 包的接收器或经典包的运行时和接收器。
+An empty session list means the receiver is up. Start a Codex turn and check again. The app uses a current receiver on `8765` alone. With an older primary, it can combine both ports by full `session` ID. If the primary is down, it can use a current receiver on `8766`.
 
-## 配置或迁移审批 Hook
+For a listed session, check its tray selection, display limit, and state. A stopped session can remain listed after its pet's 60-second departure countdown. If neither port responds, check that `receiver/efishient.py` and `receiver/runtime/pythonw.exe` exist in the extracted app.
 
-从准备长期使用的 **Rust 便携包根目录** 运行预览。发送器、解释器和配置助手都取自这份安装。
+## Build from source
+
+Install the stable Rust MSVC toolchain for `x86_64-pc-windows-msvc` (includes Cargo). In Visual Studio Build Tools, select **Desktop development with C++**, including the x64 MSVC linker (`link.exe`) and a Windows SDK with the resource compiler (`rc.exe`). The Rust build produces both the desktop app and the hook sender.
+
+Run these commands from the **repository root** to compile, test, and preview offline.
+
+```powershell
+cargo build --locked --manifest-path rust/Cargo.toml
+cargo test --locked --manifest-path rust/Cargo.toml
+cargo run --locked --manifest-path rust/Cargo.toml -- --demo
+```
+
+For **live mode**, use the command below. It can reuse a running receiver or start one from a portable release extracted to `dist/eFishient-Windows-x64/`. On a fresh checkout with neither available, first run `python -B python/efishient.py serve --source codex --follow-codex` from the repository root in a separate PowerShell window using Python 3.10 or later.
+
+```powershell
+cargo run --locked --manifest-path rust/Cargo.toml
+```
+
+### Make a portable ZIP
+
+Packaging also requires the complete embedded Python runtime from eFishient Classic. From the repository root, extract the Classic ZIP into `dist/eFishient-Classic-Windows-x64/` so that `runtime/python.exe`, `runtime/pythonw.exe`, and their supporting files are present. To build the Classic package yourself, see the [Classic build guide](references/classic.md#launch-build-and-package-classic).
+
+```powershell
+.\rust\package.ps1
+```
+
+The script produces `dist/eFishient-Windows-x64.zip` and the unpacked app beside it. Pass `-DistDir` to change the output directory. To verify the ZIP, extract it into a fresh folder and enter its `eFishient-Windows-x64` directory. Wait for the check to finish and confirm it exits with code `0`.
+
+```powershell
+$check = Start-Process .\eFishient.exe -ArgumentList '--validate-pack', '.\packs\walklight\pack.json' -Wait -PassThru
+$check.ExitCode
+```
+
+## Configure Codex approval hooks
+
+From the **permanent Rust installation folder**, preview the user-level changes with the bundled interpreter and hook sender.
 
 ```powershell
 .\receiver\runtime\python.exe -B -X utf8 .\.agents\skills\efishient-desktop\scripts\codex_hooks.py --scope user --rust-hook .\eFishient-Hook.exe
 ```
 
-用户级配置遵循 `CODEX_HOME`，默认写到 `%USERPROFILE%\.codex\hooks.json`。旧安装在其他位置时，加 `--legacy-root <旧安装目录>`。若任务要求写入，在核对目标文件和发送器路径后加 `--apply`，再运行预览验证。项目级配置可用源码仓库里的助手传 `--scope project`，并将 `--rust-hook` 指向实际安装的 EXE。目标在助手所属项目的 `.codex/hooks.json`。
+When asked to install the hooks, check the previewed paths, repeat with `--apply`, then rerun the preview to verify. User hooks go in `hooks.json` under `CODEX_HOME` (default `%USERPROFILE%\.codex`). For a moved installation, pass `--legacy-root` with the old folder. For project hooks, run the checkout's helper with `--scope project` and the absolute path to the installed sender. Review the commands in Codex Hooks settings or `/hooks`, then start a new turn.
 
-从只有八项的旧配置升级时，预览会列出新增的 `SubagentStart` 和 `SubagentStop`。十项事件共用同一个发送器。子代理的事件使用自己的 `agent_id` 区分，验收时可分别观察父会话和子代理。
-
-更新命令后，在 Codex 的 Hooks 设置或 CLI 的 `/hooks` 审阅新命令，用新回合核对审批事件。遇到审批时角色会举手，是否批准由用户在 Codex 中决定。
-
-## 动画与打包
-
-- 要在真实命令执行中切换走走灯的动作，右键角色或打开托盘菜单，进入「本地工具动作」，选择「打铁与火星」「风箱炼铁」或「每次随机」。选择在本次运行中对使用同一动画包的角色生效。
-- 右键角色打开「预览动作」，选择片段。实时模式选「跟随 Codex 会话」恢复。双击角色可切换已加载的动画包。校验自定义包可运行 `.\eFishient.exe --validate-pack <清单.json>`。
-- 在源码中，`assets/packs/catalog.txt` 列出桌面角色，`assets/packs/walklight/pack.json` 定义走走灯的动作。解压便携包后，对应文件位于 `packs/`。
-- 在源码根运行 `cargo test --locked --manifest-path rust/Cargo.toml`。针对步态衔接，使用 `cargo test --locked --manifest-path rust/Cargo.toml --test gait_continuity`。
-- 在源码根运行 `.\rust\package.ps1`，产物是 `dist/eFishient-Windows-x64.zip`。构建需要 Rust MSVC 工具链、Windows SDK、x64 C++ 链接工具和已解压的嵌入式解释器，脚本默认从 `dist/eFishient-Classic-Windows-x64/runtime/` 取用。要将发布产物放在仓库外，传 `-DistDir <输出目录>`。
-- 验证发行包时，从新 ZIP 解压后运行 `.\eFishient.exe --validate-pack .\packs\walklight\pack.json`，并在同一目录预览 Hook 配置，确认使用的是随包文件。
+For the WinForms floating window and its preferences, use the [Classic guide](references/classic.md). For installing, pinning, or diagnosing a Windows 11 status card, use the [lock-screen guide](references/lock-screen.md).
