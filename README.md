@@ -10,6 +10,24 @@ eFishient is a Windows desktop pet written in Rust. Each Codex session or subage
 
 Extract the portable package and double-click `eFishient.exe`. Click the eFishient icon in the system tray and select the Codex sessions you want to follow. By default, all selected sessions appear. Open **最多显示的会话数** in the same menu to set a maximum or enter **0** for unlimited. When space is limited, sessions that need your input appear first, followed by working sessions.
 
+### Ask Codex to build and start eFishient
+
+Open this repository in Codex on Windows and paste one of the prompts below. The `$efishient-desktop` skill covers the Rust desktop app and its local receiver. For an AI coding agent that opens instructions by file path, ask it to read [.agents/skills/efishient-desktop/SKILL.md](.agents/skills/efishient-desktop/SKILL.md) first.
+
+**Build and run the current checkout**
+
+```text
+Use $efishient-desktop to compile this checkout and start the Rust desktop app in live mode. Reuse the local receiver if it is already running. Verify the tray icon and report the receiver port and how many Codex sessions it sees.
+```
+
+**Start an existing portable installation**
+
+```text
+Use $efishient-desktop to start my installed copy of eFishient in live mode. Check which processes are already running, start any missing ones, and verify the receiver responds.
+```
+
+If your portable installation is outside the checkout, include its folder path in the prompt. The [source commands](#run-from-source) below also work from PowerShell.
+
 ## Codex hooks and eFishient actions
 
 The Rust desktop app listens for 10 Codex hooks by default. The receiver tracks active tools, questions, and approval requests for each session. Events from a subagent belong to its own character, identified by `agent_id`. The table describes the default animation pack. [Browse the action gallery](#efishient-action-gallery).
@@ -120,13 +138,31 @@ When a session is permanently deleted, eFishient departs from its current pose. 
 
 ## Run from source
 
-Install the Rust MSVC toolchain, the Windows SDK, and the x64 C++ linker. Run the offline demo from the repository root.
+Install the Rust MSVC toolchain, the Windows SDK, and the x64 C++ linker. From the repository root, build the desktop app and hook sender.
 
 ```powershell
-cargo run --locked --manifest-path rust/Cargo.toml -- --demo
+cargo build --locked --manifest-path rust/Cargo.toml
 ```
 
-Once the local receiver is ready, omit `-- --demo` to follow live Codex sessions.
+Live mode reuses a running receiver and can launch one using the runtime from a portable package extracted to `dist/eFishient-Windows-x64/`. On a fresh checkout with Python 3.10 or later available, you can start the receiver in a separate PowerShell window.
+
+```powershell
+python -B python/efishient.py serve --source codex --follow-codex
+```
+
+Start the desktop app in live mode from the repository root.
+
+```powershell
+cargo run --locked --manifest-path rust/Cargo.toml
+```
+
+Check the receiver from another PowerShell window. A response with an empty `session_states` list means the receiver is up and currently sees no sessions. The default port is `8765`. The skill also checks the companion port `8766`.
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8765/api/state | Select-Object sessions, session_states
+```
+
+For an offline animation preview, run `cargo run --locked --manifest-path rust/Cargo.toml -- --demo`.
 
 Run `.\rust\package.ps1` from the repository root to build `dist/eFishient-Windows-x64.zip`. For packaging prerequisites, Codex hook setup, and custom animations, see the [Rust desktop guide (in Chinese)](rust/README.md).
 
