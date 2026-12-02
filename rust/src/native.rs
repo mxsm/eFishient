@@ -5,6 +5,7 @@ mod live;
 pub(crate) mod live_tray;
 use avatar::{Avatar, Platform, Scene};
 pub use live::run_live;
+mod session_limit;
 mod stride;
 mod surface;
 

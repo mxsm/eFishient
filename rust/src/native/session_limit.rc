@@ -1,0 +1,15 @@
+#pragma code_page(65001)
+#include <windows.h>
+
+SESSION_LIMIT DIALOGEX 0, 0, 218, 90
+STYLE DS_SETFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "会话显示设置"
+FONT 9, "Microsoft YaHei UI"
+BEGIN
+    LTEXT         "最多同时显示的会话数", -1, 10, 12, 126, 12
+    EDITTEXT      100, 142, 9, 66, 15, ES_NUMBER | ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT         "填 0 表示不限。", 101, 10, 31, 198, 12
+    LTEXT         "名额满时，优先显示需要你回应的会话。", -1, 10, 45, 198, 12
+    DEFPUSHBUTTON "确定", IDOK, 104, 66, 48, 16
+    PUSHBUTTON    "取消", IDCANCEL, 160, 66, 48, 16
+END

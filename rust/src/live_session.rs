@@ -1,7 +1,8 @@
 //! Each receiver row owns one motion clock, keyed by the complete Codex session ID.
 use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::num::NonZeroU32;
 
-use crate::live_feed::{Session, Snapshot};
+use crate::live_feed::{Session, Snapshot, priority};
 use crate::motion::{Action, Motion, Observation, STOPPED_TIMEOUT, ToolKind};
 
 const MISSING_GRACE: f64 = 2.5;
@@ -195,6 +196,41 @@ pub struct LiveSessions {
 }
 
 impl LiveSessions {
+    // None means all eligible sessions fit. A window keeps its place among peers.
+    pub fn limited_ids(
+        &self,
+        limit: NonZeroU32,
+        now: f64,
+        hidden: &HashSet<String>,
+        already_shown: impl Fn(&str) -> bool,
+    ) -> Option<HashSet<String>> {
+        let count = limit.get() as usize;
+        if self.sessions.len() <= count {
+            return None;
+        }
+        let mut candidates = Vec::new();
+        for (id, row) in &self.sessions {
+            if hidden.contains(id) || !row.presentable(now) {
+                continue;
+            }
+            let shown = already_shown(id);
+            if row.departing() && !shown {
+                continue;
+            }
+            let rank = if row.deleted() {
+                u8::MAX
+            } else {
+                priority(row.state)
+            };
+            candidates.push((rank, !shown, id));
+        }
+        if candidates.len() <= count {
+            return None;
+        }
+        let (selected, _, _) = candidates.select_nth_unstable(count);
+        Some(selected.iter().map(|(_, _, id)| (*id).clone()).collect())
+    }
+
     fn accept_time(&mut self, now: f64) -> bool {
         if !now.is_finite() || self.latest_poll.is_some_and(|t| now < t) {
             return false;
@@ -289,6 +325,40 @@ mod tests {
             .unwrap()
             .motion
             .advance(seconds, |_| (1.0, true));
+    }
+
+    #[test]
+    fn a_display_limit_keeps_visible_peers_and_respects_hidden_or_departing_sessions() {
+        let mut registry = LiveSessions::default();
+        let rows = [
+            row("a", "1", "working", "", "", 0.0),
+            row("b", "1", "waiting", "", "", 0.0),
+            row("c", "1", "working", "", "", 0.0),
+            row("d", "1", "attention", "", "", 0.0),
+        ];
+        registry.apply(&snapshot(&rows, &[]), 0.0);
+        let two = NonZeroU32::new(2).unwrap();
+        let shown = |id: &str| matches!(id, "b" | "c");
+        let ids = |names: &[&str]| names.iter().map(|s| s.to_string()).collect::<HashSet<_>>();
+        assert_eq!(
+            registry.limited_ids(two, 0.0, &ids(&[]), shown),
+            Some(ids(&["c", "d"]))
+        );
+        assert_eq!(
+            registry.limited_ids(two, 0.0, &ids(&["d"]), shown),
+            Some(ids(&["a", "c"]))
+        );
+        assert_eq!(
+            registry.limited_ids(two, 0.0, &ids(&["c", "d"]), shown),
+            None
+        );
+        registry.apply(&snapshot(&rows[..3], &["d"]), 1.0);
+        assert_eq!(
+            registry.limited_ids(two, 1.0, &ids(&[]), shown),
+            Some(ids(&["a", "c"]))
+        );
+        assert_eq!(registry.limited_ids(two, 1.0, &ids(&["a"]), shown), None);
+        assert_eq!(registry.sessions.len(), 4);
     }
 
     #[test]
