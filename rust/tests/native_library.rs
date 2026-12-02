@@ -97,7 +97,7 @@ fn picks_every_clip_in_native_window_and_approval_interrupts_preview() {
     names.sort();
     assert_eq!(
         names.len(),
-        35,
+        36,
         "update the coverage count when adding original performances"
     );
     let nonce = SystemTime::now()
@@ -139,14 +139,14 @@ fn picks_every_clip_in_native_window_and_approval_interrupts_preview() {
     assert_eq!(auto.session, first.session);
     let tool = names
         .iter()
-        .position(|s| s.as_str() == "local_tool")
+        .position(|s| s.as_str() == "bellows_tool")
         .unwrap();
     demo.post(hwnd, WM_COMMAND, 16000 + tool);
-    let forge =
-        demo.next(|s| s.ms > auto.ms && s.preview && s.clip.as_deref() == Some("local_tool"));
+    let bellows =
+        demo.next(|s| s.ms > auto.ms && s.preview && s.clip.as_deref() == Some("bellows_tool"));
     demo.post(hwnd, WM_COMMAND, 3); // explicit approval takes priority
     let alert = demo.next(|s| {
-        s.ms > forge.ms
+        s.ms > bellows.ms
             && !s.preview
             && s.slot == "attention"
             && s.clip.as_deref() == Some("attention")
@@ -155,10 +155,25 @@ fn picks_every_clip_in_native_window_and_approval_interrupts_preview() {
     let resumed = demo.next(|s| s.ms > alert.ms && !s.preview && s.slot != "attention");
     assert!(resumed.visible);
     assert_eq!(resumed.hwnd, first.hwnd);
+    // Replay the showcase to switch performances while the same local call runs.
+    // Gallery previews use separate commands and do not exercise this path.
+    demo.post(hwnd, WM_COMMAND, 1);
+    last = resumed.ms;
+    for (command, expected) in [(33, "local_tool"), (34, "bellows_tool"), (33, "local_tool")] {
+        demo.post(hwnd, WM_COMMAND, command);
+        let active = demo.next(|s| {
+            s.ms > last
+                && !s.preview
+                && s.slot == "tool.local"
+                && s.clip.as_deref() == Some(expected)
+        });
+        assert_eq!(active.hwnd, first.hwnd);
+        last = active.ms;
+    }
     demo.post(hwnd, WM_CLOSE, 0);
     assert!(demo.child.wait().unwrap().success());
     eprintln!(
-        "{} native clip previews advanced, returned to automatic playback, then interrupted local_tool for approval on {}.",
+        "{} native clip previews advanced, returned to automatic playback, then interrupted bellows_tool for approval on {}.",
         names.len(),
         alert.renderer
     );

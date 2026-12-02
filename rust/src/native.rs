@@ -87,6 +87,7 @@ const EXIT: usize = 5;
 const AUTO: usize = 6;
 const SELECT_SESSIONS: usize = 7;
 const HIDE_SESSION: usize = 8;
+const LOCAL_TOOL_FIRST: usize = 32;
 
 struct Preview {
     clip: String,
@@ -187,6 +188,30 @@ fn submenu(parent: HMENU, name: &str) -> windows::core::Result<HMENU> {
     }
 }
 
+fn local_tool_menu(
+    parent: HMENU,
+    pack: &Pack,
+    label: &str,
+    first: usize,
+) -> windows::core::Result<()> {
+    let child = submenu(parent, label)?;
+    let checked = |index| {
+        if pack.local_tool_preference == index {
+            MF_CHECKED
+        } else {
+            MF_STRING
+        }
+    };
+    unsafe {
+        AppendMenuW(child, checked(None), first, w!("每次随机"))?;
+        for (index, tool) in pack.local_tools().iter().enumerate() {
+            let name = HSTRING::from(pack.clip_label(&tool.clip).replace('&', "&&"));
+            AppendMenuW(child, checked(Some(index)), first + 1 + index, &name)?;
+        }
+    }
+    Ok(())
+}
+
 fn menu(
     hwnd: HWND,
     packs: &[Pack],
@@ -224,6 +249,9 @@ fn menu(
             )?;
             AppendMenuW(actions, MF_SEPARATOR, 0, PCWSTR::null())?;
             let pack = &packs[selected];
+            if pack.local_tools().len() > 1 {
+                local_tool_menu(menu, pack, "本地工具动作", LOCAL_TOOL_FIRST)?;
+            }
             let mut groups = std::collections::BTreeMap::new();
             for (index, clip) in pack.clip_names().enumerate() {
                 let group = pack.clip_group(clip);
@@ -491,11 +519,14 @@ struct Apartment;
 
 // An ordinary 16 ms Win32 message timeout may be rounded to a second
 // scheduler tick (~31 ms). Use a private high-resolution timer where available.
-struct FrameWait(Option<HANDLE>);
+struct FrameWait {
+    timer: Option<HANDLE>,
+    deadline: Option<(Duration, Instant)>,
+}
 impl FrameWait {
     fn new() -> Self {
-        Self(
-            unsafe {
+        Self {
+            timer: unsafe {
                 CreateWaitableTimerExW(
                     None,
                     PCWSTR::null(),
@@ -504,14 +535,28 @@ impl FrameWait {
                 )
             }
             .ok(),
-        )
+            deadline: None,
+        }
     }
-    fn wait(&self, rest: Duration) {
+
+    fn wait(&mut self, frame_start: Instant, interval: Duration) {
+        // Keep the previous deadline on early input, advance it on a normal tick,
+        // and start fresh after a long pause or a change to the idle refresh rate.
+        // A small scheduler delay then has no effect on subsequent 60 Hz frames.
+        let deadline = match self.deadline {
+            Some((period, due)) if period == interval && frame_start < due => due,
+            Some((period, due)) if period == interval && frame_start - due < interval => {
+                due + interval
+            }
+            _ => frame_start + interval,
+        };
+        self.deadline = Some((interval, deadline));
+        let rest = deadline.saturating_duration_since(Instant::now());
         if rest.is_zero() {
             return;
         }
         unsafe {
-            if let Some(timer) = self.0 {
+            if let Some(timer) = self.timer {
                 let due = -((rest.as_nanos() / 100).max(1) as i64);
                 if SetWaitableTimer(timer, &due, 0, None, None, false).is_ok() {
                     MsgWaitForMultipleObjectsEx(
@@ -534,7 +579,7 @@ impl FrameWait {
 }
 impl Drop for FrameWait {
     fn drop(&mut self) {
-        if let Some(handle) = self.0 {
+        if let Some(handle) = self.timer {
             let _ = unsafe { CloseHandle(handle) };
         }
     }
@@ -593,7 +638,7 @@ pub fn run(
     let mut drag = None;
     let mut last_record = None;
     let mut last_sample = 0u128;
-    let frame_wait = FrameWait::new();
+    let mut frame_wait = FrameWait::new();
     let mut pending_pack = None;
     let mut cycle_start_pack = 0;
     let mut preview: Option<Preview> = None;
@@ -670,6 +715,13 @@ pub fn run(
                     avatar.invalidate();
                 }
                 AUTO => preview = None,
+                id if (LOCAL_TOOL_FIRST
+                    ..=LOCAL_TOOL_FIRST + packs[selected].local_tools().len())
+                    .contains(&id) =>
+                {
+                    packs[selected].local_tool_preference = (id - LOCAL_TOOL_FIRST).checked_sub(1);
+                    preview = None;
+                }
                 ATTENTION => {
                     preview = None;
                     motion.apply(&Action::Attention);
@@ -738,6 +790,7 @@ pub fn run(
             selected = pending_pack.take().unwrap_or(cycle_start_pack);
         }
         motion.set_walk_span(walk_span(bounds));
+        packs[selected].sync_local_preference(&mut motion);
         if let Some(preview) = &mut preview {
             preview.seconds += dt;
         } else if held {
@@ -796,7 +849,6 @@ pub fn run(
             }
         }
         // Wake early on input; account for drawing/presentation time in the frame budget.
-        let rest = Duration::from_secs_f64(1.0 / 60.0).saturating_sub(last.elapsed());
-        frame_wait.wait(rest);
+        frame_wait.wait(now, Duration::from_secs_f64(1.0 / 60.0));
     }
 }

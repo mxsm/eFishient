@@ -109,7 +109,7 @@ fn run_live_inner(
     let mut skins = HashMap::<String, usize>::new();
     let started = Instant::now();
     let mut last = started;
-    let timer = FrameWait::new();
+    let mut timer = FrameWait::new();
     loop {
         let mut message = MSG::default();
         while unsafe { PeekMessageW(&mut message, None, 0, 0, PM_REMOVE) }.as_bool() {
@@ -141,6 +141,7 @@ fn run_live_inner(
         // A menu, sleep or delayed UI frame must not age a just-arrived approval.
         for (id, row) in &mut registry.sessions {
             let pack = &packs[skins.get(id).copied().unwrap_or(0)];
+            pack.sync_local_preference(&mut row.motion);
             let allow_roaming = walkers
                 .get(id)
                 .is_none_or(|w| w.preview.is_none() && w.drag.is_none());
@@ -191,9 +192,21 @@ fn run_live_inner(
             skins.retain(|id, _| registry.sessions.contains_key(id));
         }
         if let Some(tray) = &mut tray {
-            for action in tray.poll(&choices, &hidden, limit) {
+            for action in tray.poll(&choices, &hidden, limit, &packs) {
                 match action {
                     TrayAction::Exit => return Ok(()),
+                    TrayAction::LocalTool(pack, preference) => {
+                        packs[pack].local_tool_preference = preference;
+                        for (id, w) in &mut walkers {
+                            if skins.get(id).copied().unwrap_or(0) == pack
+                                && registry.sessions.get(id).is_some_and(|row| {
+                                    crate::motion::is_local_tool(row.motion.slot())
+                                })
+                            {
+                                w.preview = None;
+                            }
+                        }
+                    }
                     TrayAction::Toggle(id) => {
                         toggle(id, &mut hidden, tray.hwnd());
                         refresh_selection = true;
@@ -249,6 +262,15 @@ fn run_live_inner(
             };
             let row = registry.sessions.get(id);
             match command {
+                command
+                    if (LOCAL_TOOL_FIRST
+                        ..=LOCAL_TOOL_FIRST + packs[selected].local_tools().len())
+                        .contains(&command) =>
+                {
+                    packs[selected].local_tool_preference =
+                        (command - LOCAL_TOOL_FIRST).checked_sub(1);
+                    walker.preview = None;
+                }
                 EXIT => return Ok(()),
                 HIDE_SESSION if tray.is_some() => {
                     if !hidden.contains(id) {
@@ -455,7 +477,7 @@ fn run_live_inner(
         } else {
             Duration::from_secs_f64(1.0 / 60.0)
         };
-        timer.wait(frame.saturating_sub(now.elapsed()));
+        timer.wait(now, frame);
     }
 }
 

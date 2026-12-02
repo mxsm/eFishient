@@ -58,6 +58,7 @@ foreach ($port in 8765, 8766) {
 
 ## 动画与打包
 
+- 要在真实命令执行中切换走走灯的动作，右键角色或打开托盘菜单，进入「本地工具动作」，选择「打铁与火星」「风箱炼铁」或「每次随机」。选择在本次运行中对使用同一动画包的角色生效。
 - 右键角色打开「预览动作」，选择片段。实时模式选「跟随 Codex 会话」恢复。双击角色可切换已加载的动画包。校验自定义包可运行 `.\eFishient.exe --validate-pack <清单.json>`。
 - 在源码中，`assets/packs/catalog.txt` 列出桌面角色，`assets/packs/walklight/pack.json` 定义走走灯的动作。解压便携包后，对应文件位于 `packs/`。
 - 在源码根运行 `cargo test --locked --manifest-path rust/Cargo.toml`。针对步态衔接，使用 `cargo test --locked --manifest-path rust/Cargo.toml --test gait_continuity`。

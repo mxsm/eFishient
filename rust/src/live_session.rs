@@ -389,7 +389,8 @@ mod tests {
     fn pending_question_selects_the_raised_hand_with_or_without_a_running_hammer() {
         let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../assets/packs/walklight/pack.json");
-        let pack = crate::pack::Pack::load(&manifest).unwrap();
+        let mut pack = crate::pack::Pack::load(&manifest).unwrap();
+        pack.local_tool_preference = Some(0);
         let mut registry = LiveSessions::default();
         for (state, observed, kind, clip) in [
             ("working", "running_tool", "local", "local_tool"),
@@ -400,7 +401,8 @@ mod tests {
         ] {
             let current = row("viewer", "turn", state, observed, kind, 0.0);
             registry.apply(&snapshot(&[current], &[]), 1.0);
-            let motion = &registry.sessions["viewer"].motion;
+            let motion = &mut registry.sessions.get_mut("viewer").unwrap().motion;
+            pack.sync_local_preference(motion);
             assert_eq!(pack.presentation(motion).unwrap().0, clip);
             tick(&mut registry, "viewer", 0.5);
         }
