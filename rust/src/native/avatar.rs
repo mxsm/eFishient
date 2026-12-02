@@ -50,9 +50,11 @@ pub(super) struct Avatar {
     ground: GroundedWalk,
     ground_area: Option<(usize, [i32; 4])>,
     last_projection: Option<FootProjection>,
+    last_countdown: Option<([u32; 4], u64)>,
     last_body: Option<(usize, Frame, bool)>,
     last_location: Option<(i32, i32)>,
     captured_pose: Option<Page>,
+    captured_seconds: Option<u64>,
     transition: Option<Transition>,
 }
 
@@ -60,10 +62,13 @@ pub(super) struct Avatar {
 enum Transition {
     Departure,
     Plant,
+    Seat,
+    Rise,
 }
 pub(super) struct Presented<'a> {
     pub at: POINT,
     pub visual: Option<(&'a str, f64)>,
+    pub stopped_remaining: Option<u64>,
 }
 pub(super) struct Scene<'a> {
     pub packs: &'a [Pack],
@@ -143,11 +148,13 @@ impl Avatar {
             ground: GroundedWalk::default(),
             ground_area: None,
             last_projection: None,
+            last_countdown: None,
             shown: false,
             drawing: None,
             last_body: None,
             last_location: None,
             captured_pose: None,
+            captured_seconds: None,
             transition: None,
         })
     }
@@ -170,9 +177,11 @@ impl Avatar {
         self.ground.reset();
         self.ground_area = None;
         self.last_projection = None;
+        self.last_countdown = None;
         self.drawing = None;
         self.last_body = None;
         self.captured_pose = None;
+        self.captured_seconds = None;
         self.transition = None;
     }
     pub(super) fn rename(&mut self, platform: &Platform, title: &str) -> Result<(), String> {
@@ -225,10 +234,28 @@ impl Avatar {
             y: bounds.top + (y * spany as f64).round() as i32,
         };
         let current = &packs[selected];
-        let visual = match preview {
+        let preview_age = preview.and_then(|p| p.seated_elapsed(current));
+        let preview_departing = preview_age.is_some_and(|s| s >= crate::motion::STOPPED_TIMEOUT);
+        let mut visual = match preview {
+            Some(p) if let Some(age) = preview_age => current.stopped_preview(&p.clip, age),
             Some(p) => Some((p.clip.as_str(), p.phase(current))),
             None => current.presentation(motion),
         };
+        let remaining = match preview {
+            Some(_) => preview_age.map(crate::motion::stopped_countdown_at),
+            None => motion.stopped_remaining_seconds(),
+        };
+        if reduce
+            && remaining.is_some()
+            && let Some((id, phase)) = visual.as_mut()
+            && let Some(still) = current.stopped_still_phase(id)
+        {
+            *phase = still;
+        }
+        let countdown = remaining.and_then(|seconds| {
+            let (clip, phase) = visual?;
+            Some((current.countdown_lens(clip, phase)?, seconds))
+        });
         let area = (
             selected,
             [bounds.left, bounds.top, bounds.right, bounds.bottom],
@@ -256,10 +283,11 @@ impl Avatar {
             self.ground.reset();
             None
         };
-        let departing = preview.is_none() && motion.departing();
+        let departing = (preview.is_none() && motion.departing()) || preview_departing;
         // Catch a moving foot on the very first planted tool pose. The route
         // already stopped, and an incoming approval can interrupt immediately.
         const PLANT_SECONDS: f64 = 0.10;
+        const SEAT_SECONDS: f64 = 0.14;
         let transition = if departing {
             Some(Transition::Departure)
         } else if preview.is_none()
@@ -270,17 +298,48 @@ impl Avatar {
             && (self.last_projection.is_some() || self.transition == Some(Transition::Plant))
         {
             Some(Transition::Plant)
+        } else if preview.is_none()
+            && !reduce
+            && motion.slot_seconds() < SEAT_SECONDS
+            && countdown.is_some()
+        {
+            Some(Transition::Seat)
+        } else if preview.is_none()
+            && !reduce
+            && motion.previous_slot() == "stopped"
+            && matches!(motion.slot(), "working" | "waiting")
+            && motion.slot_seconds() < SEAT_SECONDS
+            && (self.last_countdown.is_some() || self.transition == Some(Transition::Rise))
+        {
+            Some(Transition::Rise)
         } else {
             None
         };
         if transition.is_some() && self.transition != transition {
+            // A regular deletion preserves the last reading. At the timed
+            // deadline, zero belongs to the outgoing pose as the petals open.
+            self.captured_seconds = if transition == Some(Transition::Departure) {
+                self.last_countdown
+                    .map(|(_, last)| remaining.unwrap_or(last))
+            } else {
+                None
+            };
             self.captured_pose = self.last_body.map(|(pack, frame, right)| {
                 let raw = packs[pack].pixels(frame);
-                let projected = self.last_projection.map(|p| p.paint(&raw));
+                let projected = if let (Some((lens, _)), Some(seconds)) =
+                    (self.last_countdown, self.captured_seconds)
+                {
+                    let mut last = (*raw).clone();
+                    crate::countdown::paint(&mut last, lens, seconds, right);
+                    Some(last)
+                } else {
+                    self.last_projection.map(|p| p.paint(&raw))
+                };
                 capture_pose(projected.as_ref().unwrap_or(&raw), right)
             });
         } else if transition.is_none() {
             self.captured_pose = None;
+            self.captured_seconds = None;
         }
         self.transition = transition;
         let departure_time = if departing {
@@ -299,21 +358,47 @@ impl Avatar {
         let frame = visual
             .and_then(|(clip, phase)| current.clip_frame(clip, phase))
             .filter(|_| {
-                preview.is_some()
-                    || (motion.visible() && !(departing && reduce && departure_time >= 0.160))
+                (preview.is_some() || motion.visible())
+                    && !(departing && reduce && departure_time >= 0.160)
             });
+        let mix_len = if reduce { 0.160 } else { 0.105 };
+        // Give 00 a readable beat, then dissolve the digits into the light
+        // building under the red lens as the first petals start to open.
+        let reading_hold = if !reduce && self.captured_seconds == Some(0) {
+            0.085
+        } else {
+            0.0
+        };
+        let stopped_remaining = countdown.map(|(_, seconds)| seconds).or(self
+            .captured_seconds
+            .filter(|_| departing && departure_time < reading_hold + mix_len));
         if let Some(frame) = frame {
-            let right = motion.facing_right();
+            // Both soles point toward the viewer while seated. Keep the green
+            // check and its seated bloom upright for either approach direction.
+            let seated = countdown.is_some()
+                || visual.is_some_and(|(clip, _)| {
+                    if preview.is_some() {
+                        current.front_facing_departure(clip, preview_departing.then_some("stopped"))
+                    } else {
+                        departing
+                            && current.front_facing_departure(clip, Some(motion.previous_slot()))
+                    }
+                });
+            let right = seated || motion.facing_right();
             let forge_transition = if preview.is_none() && !reduce {
                 current.forge_transition(motion)
             } else {
                 None
             };
-            let mix_len = if reduce { 0.160 } else { 0.105 };
             let mix = if departing && self.captured_pose.is_some() {
-                (departure_time / mix_len).clamp(0.0, 1.0)
+                ((departure_time - reading_hold) / mix_len).clamp(0.0, 1.0)
             } else if transition == Some(Transition::Plant) {
                 (motion.slot_seconds() / PLANT_SECONDS).clamp(0.0, 1.0)
+            } else if matches!(transition, Some(Transition::Seat | Transition::Rise))
+                && self.captured_pose.is_some()
+            {
+                let t = (motion.slot_seconds() / SEAT_SECONDS).clamp(0.0, 1.0);
+                t * t * (3.0 - 2.0 * t)
             } else {
                 forge_transition.map_or(1.0, |(_, progress)| progress)
             };
@@ -325,7 +410,9 @@ impl Avatar {
                 (mix * 255.0) as u8,
                 forge_transition.map(|(frame, _)| frame),
             );
-            let changed = self.drawing != Some(key) || self.last_projection != projection;
+            let changed = self.drawing != Some(key)
+                || self.last_projection != projection
+                || self.last_countdown != countdown;
             let moved = self.last_location != Some((at.x, at.y));
             if departing {
                 self.hover(None);
@@ -352,10 +439,20 @@ impl Avatar {
                     })?;
                     self.last_location = Some((at.x, at.y));
                 }
-                return Ok(Presented { at, visual });
+                return Ok(Presented {
+                    at,
+                    visual,
+                    stopped_remaining,
+                });
             }
             let raw = current.pixels(frame);
-            let projected = projection.map(|p| p.paint(&raw));
+            let projected = if let Some((lens, seconds)) = countdown {
+                let mut lit = (*raw).clone();
+                crate::countdown::paint(&mut lit, lens, seconds, right);
+                Some(lit)
+            } else {
+                projection.map(|p| p.paint(&raw))
+            };
             let source = projected.as_ref().unwrap_or(&raw);
             let outgoing_forge =
                 forge_transition.map(|(frame, _)| capture_pose(&current.pixels(frame), right));
@@ -421,6 +518,7 @@ impl Avatar {
             }
             self.drawing = Some(key);
             self.last_projection = projection;
+            self.last_countdown = countdown;
             self.last_body = Some((selected, frame, right));
             self.last_location = Some((at.x, at.y));
         } else if self.shown {
@@ -431,12 +529,21 @@ impl Avatar {
             self.shown = false;
             self.drawing = None;
             self.last_body = None;
+            self.last_countdown = None;
             self.last_location = None;
         }
 
-        Ok(Presented { at, visual })
+        Ok(Presented {
+            at,
+            visual,
+            stopped_remaining: stopped_remaining.filter(|_| self.shown),
+        })
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/support/stopped_view.rs"]
+mod stopped_view;
 
 #[cfg(test)]
 mod tests {

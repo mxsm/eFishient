@@ -22,7 +22,7 @@ The Rust desktop app listens for 10 Codex hooks by default. The receiver tracks 
 | `PreToolUse`, `PostToolUse` | A passive wait such as `wait_agent`, `wait_threads`, or `sleep` starts or finishes → `waiting` | When waiting is the only activity, the character thinks with its yellow light on. |
 | `PreToolUse`, `PermissionRequest` | `request_user_input` or `request_user_input_async` asks a question, or a tool requests permission → `attention` | The red light comes on and the character raises a hand. If a separate local tool is still running, it **keeps hammering with its other hand**. |
 | `PostToolUse` | A tool or question returns → `tool_end` | On Codex Desktop, delivery of an asynchronous question leaves the hand raised until the user answers the outstanding cards. Any remaining tool or question determines the next action. When returning to thinking, the character finishes its current hammer stroke or radio cycle and puts the tool away. |
-| `Stop`, `Interrupt`, `SubagentStop` | A turn finishes, is interrupted, or a subagent stops → `end` | The character sits down. After 60 seconds of inactivity in this state, it blooms once from its seated pose and disappears. It can return if the same session becomes active again. |
+| `Stop`, `Interrupt`, `SubagentStop` | A turn finishes, is interrupted, or a subagent stops → `end` | Walklight sits down. A check lights up in its green lens, its yellow lens smiles, and its red lens counts the seconds left in the 60-second wait. At zero it blooms once and disappears. New activity cancels the countdown. |
 | `SessionEnd` | The session disconnects → `detach` | The receiver drops its hook state for that session. A seated character keeps its existing departure timer. |
 
 **When a question arrives during a test run.** If a terminal is running tests and the same session asks a question, the character raises one hand and keeps hammering with the other. Answer first and it lowers its hand while the tests continue. If the tests finish first, it puts down the hammer and keeps its hand up. If the command itself is waiting for permission to start and no other local tool is running, the character simply raises its hand.
@@ -43,7 +43,9 @@ These clips show the default animation pack in action. To try one on your deskto
 
 | Turn ended · Sitting down | Receiver disconnected · Lights out | Stopped for 60 seconds · Bloom |
 | :---: | :---: | :---: |
-| ![eFishient sits with the soles of its boots facing forward](assets/design/walklight-actions/stopped.png) | ![With all three lights out, eFishient bows its head to rest](assets/design/walklight-actions/offline.png) | ![The seated character blossoms into flowers and the petals fade away](assets/design/walklight-actions/delete_stopped.gif) |
+| ![Walklight settles onto its boots, lights a green check and counts down in its red lens](assets/design/walklight-actions/stopped.gif) | ![With all three lights out, eFishient bows its head to rest](assets/design/walklight-actions/offline.png) | ![The seated character blossoms into flowers and the petals fade away](assets/design/walklight-actions/delete_stopped.gif) |
+
+The sitting preview skips the middle of the minute. On the desktop, the red light counts down in real time for each session. [View the seated pose](assets/design/walklight-actions/stopped.png)
 
 <details>
 <summary>Four walks and their turns</summary>

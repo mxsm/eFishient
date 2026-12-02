@@ -2,6 +2,8 @@
 
 mod animation;
 #[cfg(windows)]
+mod countdown;
+#[cfg(windows)]
 mod live_feed;
 #[cfg(windows)]
 mod live_session;

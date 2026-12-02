@@ -1,11 +1,26 @@
 import time
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from efishient import Lamp
 
 
 class MultiAgentReceiverTest(unittest.TestCase):
+    def test_stopped_snapshot_keeps_the_original_fractional_age_after_another_end(self):
+        lamp = Lamp(900, source_filter="codex")
+        lamp.codex_titles = None
+        event = dict(source="codex", session="child", turn="one", event="end")
+        with patch("efishient.time.monotonic", return_value=100.25) as clock:
+            lamp.ingest(event)
+            clock.return_value = 142.75
+            lamp.ingest(event)
+            clock.return_value = 160.0
+            row, = lamp.snapshot()["session_states"]
+            self.assertEqual((row["age"], row["state_age"]), (59, 59.75))
+            lamp.ingest(dict(event, event="begin", turn="two"))
+            resumed, = lamp.snapshot()["session_states"]
+            self.assertNotIn("state_age", resumed)
+
     def test_independent_local_call_continues_while_a_question_is_pending(self):
         for question_finishes_first in (True, False):
             with self.subTest(question_finishes_first=question_finishes_first):

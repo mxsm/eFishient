@@ -48,7 +48,13 @@ namespace EFishientDesktop
             }
         }
 
-        static DeletionBloom Capture(Take take) {
+        static DeletionBloom Capture(Take take, string output) {
+            if (take.Source == "stopped") {
+                using (var seated = new Bitmap(Path.Combine(output, "seated-bloom-source.png"))) {
+                    return DeletionBloom.Capture(Stage.Size,take.State,1,false,false,
+                        delegate(Graphics g,Rectangle art) { g.DrawImageUnscaled(seated,art.Location); });
+                }
+            }
             bool walking = take.State == "working" && take.Source == "working";
             Action<Graphics,Rectangle,double> pose = delegate(Graphics g,Rectangle art,double offset) {
                 SpritePainter.DrawSession(g, art, take.Source, take.Start+offset, false, 0, 0);
@@ -72,7 +78,7 @@ namespace EFishientDesktop
             var frames = new List<int>();
             try {
                 using (var hash = SHA256.Create())
-                using (var bloom = take.Mode == "delete" ? Capture(take) : null) {
+                using (var bloom = take.Mode == "delete" ? Capture(take,output) : null) {
                     var pixels = new byte[Stage.Width*Stage.Height*4];
                     for (int i=0; i<take.Count; i++) {
                         var frame = new Bitmap(Stage.Width,Stage.Height,PixelFormat.Format32bppPArgb);

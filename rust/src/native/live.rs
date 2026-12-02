@@ -29,6 +29,7 @@ struct TraceState {
     tool_kind: String,
     pack: usize,
     shown: bool,
+    stopped_remaining: Option<u64>,
 }
 
 fn record(trace: &mut Option<File>, event: serde_json::Value) -> Result<(), String> {
@@ -394,7 +395,11 @@ fn run_live_inner(
                 p.seconds += dt;
             }
             let selected = skins.get(id).copied().unwrap_or(0);
-            let avatar::Presented { at, visual } = walker.avatar.render(
+            let avatar::Presented {
+                at,
+                visual,
+                stopped_remaining,
+            } = walker.avatar.render(
                 &mut row.motion,
                 Scene {
                     packs: &packs,
@@ -417,6 +422,7 @@ fn run_live_inner(
                     tool_kind: row.tool_kind.clone(),
                     pack: selected,
                     shown: walker.avatar.shown,
+                    stopped_remaining,
                 };
                 if walker.last_trace.as_ref() != Some(&key) {
                     record(
@@ -424,7 +430,7 @@ fn run_live_inner(
                         json!({"mode":"live","event":"session","ms":(now-started).as_millis(),
                        "session":id,"turn":row.turn,"title":row.title,"state":row.state,"slot":row.motion.slot(),"phase":row.motion.phase(),
                        "tool_kind":row.tool_kind,"observation":row.observation,"pack":packs[selected].id,"clip":clip,
-                       "preview":walker.preview.is_some(),"visible":walker.avatar.shown,
+                       "preview":walker.preview.is_some(),"visible":walker.avatar.shown,"stopped_remaining":stopped_remaining,
                        "screen_x":at.x,"screen_y":at.y,"right":row.motion.facing_right(),"hwnd":walker.avatar.hwnd().0 as usize,
                        "renderer":walker.avatar.renderer()}),
                     )?;
