@@ -10,6 +10,24 @@ eFishient 是一款用 Rust 构建的 Windows 桌面宠物应用。每个选中�
 
 解压便携包，双击 `eFishient.exe`。点击系统托盘里的 eFishient 图标，勾选要跟随的 Codex 会话。默认显示所有勾选的会话。在同一菜单打开 **最多显示的会话数** 可以设置上限，填 **0** 恢复不限。名额满时，需要你回应的会话优先，其次是工作中的会话。
 
+### 让 Codex 用技能编译并启动 eFishient
+
+在 Windows 上用 Codex 打开本仓库，把下面任意一段提示词发给它。`$efishient-desktop` 是项目自带的桌面版技能。如果用的是按文件路径读取指令的 AI 编程工具，可以让它先阅读[桌面版技能说明](.agents/skills/efishient-desktop/SKILL.md)。
+
+**编译并运行当前源码**
+
+```text
+请使用 $efishient-desktop 编译当前仓库的 Rust 桌面版，并以实时模式启动。如果本机接收器已经在运行，就复用它。请确认系统托盘中出现了 eFishient 图标，并告诉我接收器使用的端口和识别到的 Codex 会话数。
+```
+
+**启动已安装的便携版**
+
+```text
+请使用 $efishient-desktop 以实时模式启动我已安装的 eFishient。先检查桌面程序和接收器是否已在运行，启动缺少的进程，再确认接收器的状态接口可以访问。
+```
+
+如果便携版解压在仓库以外的位置，请在提示词中写明目录。也可以直接在 PowerShell 中按[从源码运行](#从源码运行)的步骤操作。
+
 ## Codex Hook 与 eFishient 动作
 
 Rust 桌面版默认接入 10 种 Codex Hook。接收器按会话汇总正在运行的工具和待处理的提问、审批，桌面端据此选择动作。子 Agent 的事件按 `agent_id` 归到自己的角色。下表以 eFishient 的默认动画包为例，可对照下方的[动作图鉴](#efishient-动作图鉴)。
@@ -120,13 +138,31 @@ Rust 桌面版会根据实际移动距离推进脚步。一只黄靴踩稳，另
 
 ## 从源码运行
 
-安装 Rust MSVC 工具链、Windows SDK 和 x64 C++ 链接工具后，在项目根目录运行离线演示。
+安装 Rust MSVC 工具链、Windows SDK 和 x64 C++ 链接工具后，在项目根目录编译桌面程序和 Hook 发送器。
 
 ```powershell
-cargo run --locked --manifest-path rust/Cargo.toml -- --demo
+cargo build --locked --manifest-path rust/Cargo.toml
 ```
 
-准备好本机接收器后，去掉命令末尾的 `-- --demo` 即可跟随 Codex 会话。
+实时模式会复用正在运行的接收器。如果便携包已解压到 `dist/eFishient-Windows-x64/`，桌面程序也能使用随包的 Python 运行时启动接收器。如果刚克隆仓库，并且本机装有 Python 3.10 或更高版本，可以另开一个 PowerShell 窗口，在项目根目录启动接收器。
+
+```powershell
+python -B python/efishient.py serve --source codex --follow-codex
+```
+
+回到原来的 PowerShell 窗口，在项目根目录启动桌面程序，跟随实时 Codex 会话。
+
+```powershell
+cargo run --locked --manifest-path rust/Cargo.toml
+```
+
+在另一个 PowerShell 窗口查询接收器状态。默认端口是 `8765`，技能也会检查兼容端口 `8766`。如果请求成功且 `session_states` 是空列表，说明服务已启动，当前还没有检测到会话。
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8765/api/state | Select-Object sessions, session_states
+```
+
+要离线预览动画，可运行 `cargo run --locked --manifest-path rust/Cargo.toml -- --demo`。
 
 在项目根目录运行 `.\rust\package.ps1` 可生成便携包 `dist/eFishient-Windows-x64.zip`。打包依赖、Codex Hook 配置和自定义动画的步骤见 [Rust 桌面版使用说明](rust/README.md)。
 
