@@ -1,11 +1,13 @@
-use super::Window;
+use super::{Window, session_limit::LimitDialog};
 use base64::{Engine, engine::general_purpose::STANDARD};
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
     cell::Cell,
     collections::HashSet,
     env, fs, io,
     mem::size_of,
+    num::NonZeroU32,
     path::{Path, PathBuf},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -77,10 +79,12 @@ unsafe extern "system" fn tray_proc(
 
 pub enum TrayAction {
     Toggle(String),
+    SetLimit(Option<NonZeroU32>),
     Exit,
 }
 
 pub struct LiveTray {
+    limit_dialog: Option<LimitDialog>,
     window: Window,
     icon: HICON,
     registered: bool,
@@ -127,6 +131,7 @@ impl LiveTray {
             .or_else(|_| CopyIcon(LoadIconW(None, IDI_APPLICATION)?))
             .map_err(|e| e.to_string())?;
             let mut tray = Self {
+                limit_dialog: None,
                 window,
                 icon,
                 registered: false,
@@ -138,6 +143,11 @@ impl LiveTray {
     }
     pub fn hwnd(&self) -> HWND {
         self.window.0
+    }
+    pub fn handles_dialog_message(&self, message: &MSG) -> bool {
+        self.limit_dialog
+            .as_ref()
+            .is_some_and(|d| d.handles(message))
     }
     fn data(&self) -> NOTIFYICONDATAW {
         let mut data = NOTIFYICONDATAW {
@@ -166,6 +176,7 @@ impl LiveTray {
         &mut self,
         sessions: &[(String, String)],
         hidden: &HashSet<String>,
+        limit: Option<NonZeroU32>,
     ) -> Vec<TrayAction> {
         if RESTORE_ICON.replace(false) || (!self.registered && Instant::now() >= self.retry) {
             self.register();
@@ -173,19 +184,31 @@ impl LiveTray {
         if EXIT_REQUEST.replace(false) {
             return vec![TrayAction::Exit];
         }
+        if let Some(dialog) = self.limit_dialog.take_if(|d| d.closed())
+            && let Some(value) = dialog.submitted()
+        {
+            return vec![TrayAction::SetLimit(NonZeroU32::new(value))];
+        }
         if !REQUEST_MENU.replace(false) {
             return vec![];
         }
-        self.show_menu(sessions, hidden).into_iter().collect()
+        self.show_menu(sessions, hidden, limit)
+            .into_iter()
+            .collect()
     }
     fn show_menu(
-        &self,
+        &mut self,
         sessions: &[(String, String)],
         hidden: &HashSet<String>,
+        limit: Option<NonZeroU32>,
     ) -> Option<TrayAction> {
         unsafe {
             let menu = CreatePopupMenu().ok()?;
             let result = (|| -> windows::core::Result<Option<TrayAction>> {
+                let current = limit.map_or_else(|| "不限".into(), |n| format!("{n} 个"));
+                let label = HSTRING::from(format!("最多显示的会话数（{current}）…"));
+                AppendMenuW(menu, MF_STRING, 2, &label)?;
+                AppendMenuW(menu, MF_SEPARATOR, 0, None)?;
                 AppendMenuW(
                     menu,
                     MF_DISABLED | MF_STRING,
@@ -214,7 +237,7 @@ impl LiveTray {
                     } else {
                         MF_CHECKED
                     };
-                    AppendMenuW(menu, MF_STRING | check, index + 2, &text)?;
+                    AppendMenuW(menu, MF_STRING | check, index + 3, &text)?;
                 }
                 AppendMenuW(menu, MF_SEPARATOR, 0, None)?;
                 AppendMenuW(menu, MF_STRING, 1, w!("退出 eFishient"))?;
@@ -234,14 +257,30 @@ impl LiveTray {
                 let _ = PostMessageW(Some(self.hwnd()), WM_NULL, WPARAM(0), LPARAM(0));
                 Ok(match choice {
                     1 => Some(TrayAction::Exit),
-                    n if n >= 2 => sessions
-                        .get((n - 2) as usize)
+                    2 => {
+                        if let Some(dialog) = &self.limit_dialog {
+                            dialog.activate();
+                        } else {
+                            self.limit_dialog = Some(LimitDialog::open(self.hwnd(), limit)?);
+                        }
+                        None
+                    }
+                    n if n >= 3 => sessions
+                        .get((n - 3) as usize)
                         .map(|s| TrayAction::Toggle(s.0.clone())),
                     _ => None,
                 })
             })();
             let _ = DestroyMenu(menu);
-            result.ok().flatten()
+            result.unwrap_or_else(|e| {
+                let _ = MessageBoxW(
+                    Some(self.hwnd()),
+                    &HSTRING::from(e.to_string()),
+                    w!("会话显示设置"),
+                    MB_OK | MB_ICONERROR,
+                );
+                None
+            })
         }
     }
 }
@@ -271,6 +310,71 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     }
     result
 }
+
+#[derive(Serialize, Deserialize)]
+struct DisplaySettings {
+    max_sessions: Option<NonZeroU32>,
+}
+
+fn display_path() -> io::Result<PathBuf> {
+    Ok(local_app_data()?.join("eFishient/rust-display.json"))
+}
+
+fn read_limit(path: &Path) -> Option<NonZeroU32> {
+    let bytes = fs::read(path).ok()?;
+    serde_json::from_slice::<DisplaySettings>(&bytes)
+        .ok()?
+        .max_sessions
+}
+
+pub fn load_limit() -> Option<NonZeroU32> {
+    read_limit(&display_path().ok()?)
+}
+
+fn write_limit(path: &Path, max_sessions: Option<NonZeroU32>) -> io::Result<()> {
+    atomic_write(
+        path,
+        &serde_json::to_vec(&DisplaySettings { max_sessions })?,
+    )
+}
+
+pub fn save_limit(limit: Option<NonZeroU32>) -> io::Result<()> {
+    write_limit(&display_path()?, limit)
+}
+
+#[cfg(test)]
+mod settings_tests {
+    use super::*;
+
+    #[test]
+    fn limit_defaults_to_unlimited_and_round_trips_without_changing_hidden_sessions() {
+        let dir =
+            env::temp_dir().join(format!("efishient-display-settings-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("rust-display.json");
+        let hidden = dir.join("rust-hidden.json");
+        fs::write(&hidden, br#"["chosen-to-hide"]"#).unwrap();
+        assert_eq!(read_limit(&path), None);
+        for invalid in [
+            "{}",
+            "broken",
+            r#"{"max_sessions":0}"#,
+            r#"{"max_sessions":-1}"#,
+        ] {
+            fs::write(&path, invalid).unwrap();
+            assert_eq!(read_limit(&path), None);
+        }
+        for limit in [NonZeroU32::new(37), NonZeroU32::new(u32::MAX), None] {
+            write_limit(&path, limit).unwrap();
+            assert_eq!(read_limit(&path), limit);
+        }
+        assert_eq!(fs::read(&hidden).unwrap(), br#"["chosen-to-hide"]"#);
+        fs::remove_file(path).unwrap();
+        fs::remove_file(hidden).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
+}
+
 pub fn load_hidden() -> HashSet<String> {
     let Ok(app_data) = local_app_data() else {
         return HashSet::new();

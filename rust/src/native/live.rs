@@ -1,5 +1,7 @@
 use super::{
-    live_tray::{LiveTray, TrayAction, WidgetStatus, load_hidden, save_hidden},
+    live_tray::{
+        LiveTray, TrayAction, WidgetStatus, load_hidden, load_limit, save_hidden, save_limit,
+    },
     *,
 };
 use crate::{
@@ -7,6 +9,7 @@ use crate::{
     live_session::{LiveSession, LiveSessions},
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::num::NonZeroU32;
 
 struct Walker {
     avatar: Avatar,
@@ -68,7 +71,9 @@ pub fn run_live(packs: Vec<Pack>, options: NativeOptions) -> Result<(), String> 
     let platform = Platform::init()?;
     let tray = LiveTray::new(platform.instance)?;
     let feed = Feed::start()?;
-    run_live_inner(packs, options, platform, Some(tray), || feed.try_recv())
+    run_live_inner(packs, options, platform, Some(tray), load_limit(), || {
+        feed.try_recv()
+    })
 }
 
 fn run_live_inner(
@@ -76,6 +81,7 @@ fn run_live_inner(
     options: NativeOptions,
     platform: Platform,
     mut tray: Option<LiveTray>,
+    mut limit: Option<NonZeroU32>,
     mut sample: impl FnMut() -> Option<Result<Snapshot, String>>,
 ) -> Result<(), String> {
     if packs.is_empty() {
@@ -96,6 +102,7 @@ fn run_live_inner(
     let mut bounds = win(work_area())?;
     let mut reduce = reduced_motion();
     let mut walkers = BTreeMap::<String, Walker>::new();
+    let mut limited_ids: Option<HashSet<String>> = None;
     let mut placed = HashSet::<String>::new();
     let mut arrival_index = 1u64;
     let mut skins = HashMap::<String, usize>::new();
@@ -107,6 +114,12 @@ fn run_live_inner(
         while unsafe { PeekMessageW(&mut message, None, 0, 0, PM_REMOVE) }.as_bool() {
             if message.message == WM_QUIT {
                 return Ok(());
+            }
+            if tray
+                .as_ref()
+                .is_some_and(|tray| tray.handles_dialog_message(&message))
+            {
+                continue;
             }
             unsafe {
                 let _ = TranslateMessage(&message);
@@ -165,7 +178,8 @@ fn run_live_inner(
         }
         let before = registry.sessions.len();
         registry.prune(t);
-        if rescan || before != registry.sessions.len() {
+        let mut refresh_selection = rescan || before != registry.sessions.len();
+        if refresh_selection {
             choices = registry
                 .sessions
                 .iter()
@@ -176,13 +190,29 @@ fn run_live_inner(
             skins.retain(|id, _| registry.sessions.contains_key(id));
         }
         if let Some(tray) = &mut tray {
-            for action in tray.poll(&choices, &hidden) {
+            for action in tray.poll(&choices, &hidden, limit) {
                 match action {
                     TrayAction::Exit => return Ok(()),
                     TrayAction::Toggle(id) => {
                         toggle(id, &mut hidden, tray.hwnd());
+                        refresh_selection = true;
                         last_widget = None;
                     }
+                    TrayAction::SetLimit(chosen) if chosen != limit => match save_limit(chosen) {
+                        Ok(()) => {
+                            limit = chosen;
+                            refresh_selection = true;
+                        }
+                        Err(e) => unsafe {
+                            let _ = MessageBoxW(
+                                Some(tray.hwnd()),
+                                &HSTRING::from(e.to_string()),
+                                w!("保存会话显示设置"),
+                                MB_OK | MB_ICONERROR,
+                            );
+                        },
+                    },
+                    TrayAction::SetLimit(_) => {}
                 }
             }
         }
@@ -222,6 +252,7 @@ fn run_live_inner(
                 HIDE_SESSION if tray.is_some() => {
                     if !hidden.contains(id) {
                         toggle(id.clone(), &mut hidden, hwnd);
+                        refresh_selection = true;
                         last_widget = None;
                     }
                 }
@@ -297,9 +328,26 @@ fn run_live_inner(
                 _ => {}
             }
         }
-        // Stop deadlines and confirmed deletions finish their exit in the existing window.
+        // A visible exit can finish between receiver snapshots and free a slot.
+        if refresh_selection
+            || (limited_ids.is_some()
+                && walkers.keys().any(|id| {
+                    !registry
+                        .sessions
+                        .get(id)
+                        .is_some_and(|row| row.presentable(t))
+                }))
+        {
+            limited_ids = limit.and_then(|cap| {
+                registry.limited_ids(cap, t, &hidden, |id| walkers.contains_key(id))
+            });
+        }
+        let selected_for_desktop = |id: &String| {
+            !hidden.contains(id) && limited_ids.as_ref().is_none_or(|ids| ids.contains(id))
+        };
         for id in walkers.keys().filter(|id| {
-            hidden.contains(*id) || !registry.sessions.get(*id).is_some_and(|r| r.presentable(t))
+            !selected_for_desktop(id)
+                || !registry.sessions.get(*id).is_some_and(|r| r.presentable(t))
         }) {
             record(
                 &mut trace,
@@ -307,10 +355,10 @@ fn run_live_inner(
             )?;
         }
         walkers.retain(|id, _| {
-            !hidden.contains(id) && registry.sessions.get(id).is_some_and(|r| r.presentable(t))
+            selected_for_desktop(id) && registry.sessions.get(id).is_some_and(|r| r.presentable(t))
         });
         for (id, row) in &mut registry.sessions {
-            if hidden.contains(id) || !row.presentable(t) {
+            if !selected_for_desktop(id) || !row.presentable(t) {
                 continue;
             }
             // Don't materialize a previously hidden/unseen window just for a departure.

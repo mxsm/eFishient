@@ -77,6 +77,108 @@ fn sample(rows: Vec<Session>) -> Snapshot {
 }
 
 #[test]
+#[ignore = "exercises native session limit controls on a private desktop"]
+fn limit_dialog_accepts_a_number_or_unlimited_and_can_be_cancelled() {
+    use crate::native::session_limit::LimitDialog;
+    let _desktop = PrivateDesktop::new().unwrap();
+    unsafe {
+        for (initial, text, command, expected) in [
+            (None, "37", IDOK, Some(37)),
+            (NonZeroU32::new(37), "0", IDOK, Some(0)),
+            (None, "4294967295", IDOK, Some(u32::MAX)),
+            (NonZeroU32::new(2), "3", IDCANCEL, None),
+        ] {
+            let dialog = LimitDialog::open(HWND::default(), initial).unwrap();
+            let hwnd = FindWindowW(w!("#32770"), w!("会话显示设置")).unwrap();
+            assert_eq!(
+                GetDlgItemInt(hwnd, 100, None, false),
+                initial.map_or(0, NonZeroU32::get)
+            );
+            for invalid in ["", "4294967296"] {
+                SetDlgItemTextW(hwnd, 100, &HSTRING::from(invalid)).unwrap();
+                SendMessageW(hwnd, WM_COMMAND, Some(WPARAM(IDOK.0 as usize)), None);
+                assert!(!dialog.closed());
+            }
+            SetDlgItemTextW(hwnd, 100, &HSTRING::from(text)).unwrap();
+            SendMessageW(hwnd, WM_COMMAND, Some(WPARAM(command.0 as usize)), None);
+            assert!(dialog.closed());
+            assert_eq!(dialog.submitted(), expected);
+        }
+    }
+}
+
+#[test]
+#[ignore = "counts visible Win32 session windows on a private desktop"]
+fn display_limit_replaces_a_waiting_window_for_input_and_refills_after_deletion() {
+    let _desktop = PrivateDesktop::new().unwrap();
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/samples/walklight.json");
+    let mut rows = ["waiting", "working", "waiting"]
+        .into_iter()
+        .enumerate()
+        .map(|(i, state)| {
+            let id = format!("session-{i}");
+            Session {
+                title: id.clone(),
+                id,
+                state: state.into(),
+                ..Default::default()
+            }
+        })
+        .collect::<Vec<_>>();
+    let mut stage = 0;
+    let mut working_hwnd = None;
+    run_live_inner(
+        vec![Pack::load(&manifest).unwrap()],
+        NativeOptions {
+            trace: None,
+            exit_after_ms: Some(5000),
+        },
+        Platform::init().unwrap(),
+        None,
+        NonZeroU32::new(2),
+        || {
+            let views = windows_on_test_thread();
+            assert!(views.len() <= 2, "too many windows: {views:?}");
+            if stage == 0 {
+                stage = 1;
+                return Some(Ok(sample(rows.clone())));
+            }
+            if views.len() != 2 {
+                return None;
+            }
+            let working = views
+                .iter()
+                .find(|(_, name)| name == "session-1")
+                .unwrap()
+                .0;
+            assert_eq!(*working_hwnd.get_or_insert(working), working);
+            let has_waiter = views.iter().any(|(_, name)| name == "session-0");
+            match stage {
+                1 if has_waiter => {
+                    stage = 2;
+                    rows[2].state = "attention".into();
+                    Some(Ok(sample(rows.clone())))
+                }
+                2 if !has_waiter => {
+                    stage = 3;
+                    let mut next = sample(rows[..2].to_vec());
+                    next.deleted.push(rows[2].id.clone());
+                    Some(Ok(next))
+                }
+                3 if has_waiter => {
+                    stage = 4;
+                    unsafe { PostQuitMessage(0) };
+                    None
+                }
+                _ => None,
+            }
+        },
+    )
+    .unwrap();
+    assert_eq!(stage, 4);
+}
+
+#[test]
 #[ignore = "exercises the shipped combined sprites in an isolated native viewport"]
 fn waiting_input_and_local_forge_share_one_window_and_clock() {
     let _desktop = PrivateDesktop::new().unwrap();
@@ -130,6 +232,7 @@ fn waiting_input_and_local_forge_share_one_window_and_clock() {
             exit_after_ms: Some(7000),
         },
         Platform::init().unwrap(),
+        None,
         None,
         || {
             if Instant::now() < next {
@@ -241,6 +344,7 @@ fn live_windows_reconcile_titles_approval_state_and_stopped_retention() {
             exit_after_ms: Some(9000),
         },
         platform,
+        None,
         None,
         || {
             let views = windows_on_test_thread();

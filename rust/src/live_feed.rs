@@ -68,7 +68,7 @@ fn age(row: &Value, name: &str) -> Option<f64> {
         .filter(|n| n.is_finite() && *n >= 0.0)
 }
 
-fn priority(state: &str) -> u8 {
+pub(crate) fn priority(state: &str) -> u8 {
     match state {
         "attention" => 0,
         "working" => 1,

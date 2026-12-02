@@ -8,7 +8,7 @@ eFishient 是一款用 Rust 构建的 Windows 桌面宠物应用。每个选中�
 
 ## Rust 桌面版（Windows x64）
 
-解压便携包，双击 `eFishient.exe`。点击系统托盘里的 eFishient 图标，勾选要跟随的 Codex 会话。每个选中的会话都会显示一个桌面角色。
+解压便携包，双击 `eFishient.exe`。点击系统托盘里的 eFishient 图标，勾选要跟随的 Codex 会话。默认显示所有勾选的会话。在同一菜单打开 **最多显示的会话数** 可以设置上限，填 **0** 恢复不限。名额满时，需要你回应的会话优先，其次是工作中的会话。
 
 ## Codex Hook 与 eFishient 动作
 

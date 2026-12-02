@@ -8,7 +8,7 @@ eFishient is a Windows desktop pet written in Rust. Each Codex session or subage
 
 ## Rust desktop app for Windows x64
 
-Extract the portable package and double-click `eFishient.exe`. Click the eFishient icon in the system tray and select the Codex sessions you want to follow. A character appears for each selected session.
+Extract the portable package and double-click `eFishient.exe`. Click the eFishient icon in the system tray and select the Codex sessions you want to follow. By default, all selected sessions appear. Open **最多显示的会话数** in the same menu to set a maximum or enter **0** for unlimited. When space is limited, sessions that need your input appear first, followed by working sessions.
 
 ## Codex hooks and eFishient actions
 
