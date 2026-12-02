@@ -315,6 +315,27 @@ mod tests {
     }
 
     #[test]
+    fn pending_question_selects_the_raised_hand_with_or_without_a_running_hammer() {
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../assets/packs/walklight/pack.json");
+        let pack = crate::pack::Pack::load(&manifest).unwrap();
+        let mut registry = LiveSessions::default();
+        for (state, observed, kind, clip) in [
+            ("working", "running_tool", "local", "local_tool"),
+            ("attention", "running_tool", "local", "local_tool_attention"),
+            ("attention", "pending_input", "", "attention"),
+            ("attention", "running_tool", "local", "local_tool_attention"),
+            ("working", "running_tool", "local", "local_tool"),
+        ] {
+            let current = row("viewer", "turn", state, observed, kind, 0.0);
+            registry.apply(&snapshot(&[current], &[]), 1.0);
+            let motion = &registry.sessions["viewer"].motion;
+            assert_eq!(pack.presentation(motion).unwrap().0, clip);
+            tick(&mut registry, "viewer", 0.5);
+        }
+    }
+
+    #[test]
     fn completed_tool_gets_one_cycle_until_approval_preempts_current_frame() {
         let mut registry = LiveSessions::default();
         let recent = row("id", "turn", "working", "recent_tool", "network", 0.0);

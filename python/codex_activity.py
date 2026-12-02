@@ -12,7 +12,7 @@ import sqlite3
 import threading
 import time
 
-from agent_hooks import codex_passive_tool, codex_tool_kind
+from agent_hooks import codex_asks_user, codex_passive_tool, codex_tool_kind
 
 
 _POLL = 0.35
@@ -28,7 +28,10 @@ _HEADER = re.compile(
     rb'\s*\{\s*"timestamp"\s*:\s*"([0-9TtZz:+. -]{18,40})"\s*,'
     rb'\s*(?:"ordinal"\s*:\s*\d+\s*,\s*)?"type"\s*:\s*"(response_item|event_msg)"\s*,'
     rb'\s*"payload"\s*:\s*\{\s*"type"\s*:\s*"([a-z_]{1,40})"')
-_FIELD = re.compile(rb'\s*,\s*"(id|status|call_id|name)"\s*:\s*(?:"([A-Za-z0-9_.:/-]{1,256})"|null)')
+_FIELD = re.compile(rb'\s*,\s*"(id|status|call_id|name|namespace|role)"\s*:\s*(?:"([A-Za-z0-9_.:/-]{1,256})"|null)')
+_REPLY_TAG = "send_user_message_question_reply"
+_REPLY_CONTENT = re.compile(rb'\s*,\s*"content"\s*:\s*\[\s*\{\s*"type"\s*:\s*"input_text"\s*,'
+                            rb'\s*"text"\s*:\s*"<send_user_message_question_reply>')
 _USER_SOURCES = {"cli", "vscode", "exec", "appserver", "mcp", "desktop"}
 _LATEST_TURN = """
     SELECT turn_id, status, started_at, completed_at, {offset} FROM thread_turns
@@ -44,13 +47,87 @@ _ITEM_KINDS = {
     "commandExecution": "local", "fileChange": "local", "imageView": "local",
     "webSearch": "network", "mcpToolCall": None, "dynamicToolCall": None, "imageGeneration": None,
 }
+_LOCAL_ITEMS = ",".join(f"'{item}'" for item, kind in _ITEM_KINDS.items() if kind == "local")
 _LATEST_TOOL = f"""
     SELECT item_type, started_at_ms, completed_at_ms FROM thread_items
     WHERE thread_id = ? AND turn_id = ? AND item_type IN ({",".join("?" for _ in _ITEM_KINDS)})
       AND ((completed_at_ms IS NULL AND started_at_ms > ? AND started_at_ms <= ?)
            OR (completed_at_ms >= ? AND completed_at_ms <= ?))
-    ORDER BY completed_at_ms IS NULL DESC, COALESCE(completed_at_ms, started_at_ms) DESC, rowid DESC LIMIT 1
+    ORDER BY completed_at_ms IS NULL DESC, (? AND completed_at_ms IS NULL AND item_type IN ({_LOCAL_ITEMS})) DESC,
+             COALESCE(completed_at_ms, started_at_ms) DESC, rowid DESC LIMIT 1
 """
+
+
+class _DesktopQuestions:
+    """Track question cards by call and item ID, scoped to one Codex turn."""
+
+    def __init__(self):
+        self.pending = {}
+        self.resolved = set()
+        self.updated = 0.0
+
+    def _resolve(self, call, stamp):
+        del self.pending[call]
+        self.resolved.add(call)
+        self.updated = stamp
+
+    def _reply(self, content, stamp):
+        text = content[0]["text"].strip()
+        closing = f"</{_REPLY_TAG}>"
+        if not text.endswith(closing):
+            return
+        items = json.loads(text.removeprefix(f"<{_REPLY_TAG}>").removesuffix(closing))
+        if not isinstance(items, list):
+            return
+        for item in items:
+            try:
+                tool, call, index = json.loads(item["questionItemId"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if tool != "request_user_input_async" or not isinstance(call, str) or type(index) is not int:
+                continue
+            remaining = self.pending.get(call)
+            if remaining is not None and index in remaining:
+                remaining.remove(index)
+                self.updated = stamp
+                if not remaining:
+                    self._resolve(call, stamp)
+
+    def observe(self, data, start, end, pos, event, fields, stamp):
+        name = (fields.get(b"name") or b"").decode("ascii").removeprefix("functions.")
+        call = (fields.get(b"call_id") or b"").decode("ascii")
+        try:
+            if event == b"function_call" and codex_asks_user(name) and fields.get(b"namespace") in (None, b"functions"):
+                # In desktop rollouts the call ID follows the encoded arguments.
+                # Only the number of cards and their identity survive this read.
+                payload = json.loads(data[start:end])["payload"]
+                call = payload["call_id"]
+                if not isinstance(call, str) or not call or len(call) > 256 or call in self.resolved:
+                    return
+                remaining = None
+                if name == "request_user_input_async":
+                    questions = json.loads(payload["arguments"])["questions"]
+                    if not isinstance(questions, list) or not questions:
+                        return
+                    remaining = set(range(len(questions)))
+                self.pending.setdefault(call, remaining)
+                self.updated = stamp
+            elif event == b"function_call_output" and call in self.pending:
+                if self.pending[call] is not None:
+                    receipt = json.loads(data[start:end])["payload"].get("output")
+                    if isinstance(receipt, str):
+                        try:
+                            receipt = json.loads(receipt)
+                        except ValueError:
+                            pass
+                    if isinstance(receipt, dict) and receipt.get("accepted") is True:
+                        return  # The client displayed the card. The user may still be deciding.
+                self._resolve(call, stamp)
+            elif (event == b"message" and self.pending and fields.get(b"role") == b"user"
+                  and _REPLY_CONTENT.match(data, pos, min(end, pos + 256))):
+                self._reply(json.loads(data[start:end])["payload"]["content"], stamp)
+        except (KeyError, IndexError, TypeError, ValueError, RecursionError):
+            return
 
 
 class _RolloutCalls:
@@ -63,6 +140,7 @@ class _RolloutCalls:
         self.finished = {}
         self.returns = {}
         self.typed_finishes = {}
+        self.questions = _DesktopQuestions()
         self.closed = False
 
     @classmethod
@@ -78,7 +156,7 @@ class _RolloutCalls:
             return None
         return cls(path, offset)
 
-    def _record(self, data, start, end, absolute):
+    def _record(self, data, start, end, absolute, *, questions_only=False):
         limit = min(end, start + 1024)
         header = _HEADER.match(data, start, limit)
         if not header:
@@ -87,23 +165,32 @@ class _RolloutCalls:
         if category == b"event_msg":
             if event in (b"task_complete", b"turn_aborted") or (event == b"task_started" and absolute != self.start):
                 self.active.clear()
+                self.questions.resolved.update(self.questions.pending)
+                self.questions.pending.clear()
                 self.closed = True
             return
-        if event not in (b"custom_tool_call", b"custom_tool_call_output"):
+        normal_call = event in (b"custom_tool_call", b"custom_tool_call_output")
+        if normal_call and questions_only:
+            return
+        if not normal_call and (event not in (b"function_call", b"function_call_output", b"message")
+                                or (event == b"message" and not self.questions.pending)):
             return
         fields = {}
         pos = header.end()
         while (field := _FIELD.match(data, pos, limit)) is not None:
             fields[field[1]] = field[2]
             pos = field.end()
-        call = fields.get(b"call_id")
-        if not call:
-            return
-        call = call.decode("ascii")
         try:
             stamp = datetime.fromisoformat(header[1].decode("ascii").replace("Z", "+00:00")).timestamp()
         except (ValueError, OSError, OverflowError):
             return
+        if not normal_call:
+            self.questions.observe(data, start, end, pos, event, fields, stamp)
+            return
+        call = fields.get(b"call_id")
+        if not call:
+            return
+        call = call.decode("ascii")
         if event == b"custom_tool_call_output":
             self.finished[call] = stamp
             previous = self.active.pop(call, None)
@@ -125,24 +212,22 @@ class _RolloutCalls:
                 size = os.fstat(stream.fileno()).st_size
                 if size < self.position:
                     self.active.clear()
+                    self.questions.pending.clear()
                     self.closed = True
                     return None
                 if size > self.position:
                     begin = max(self.position, size - _TAIL_LIMIT)
-                    aligned = begin - begin % mmap.ALLOCATIONGRANULARITY
+                    aligned = self.position - self.position % mmap.ALLOCATIONGRANULARITY
                     with mmap.mmap(stream.fileno(), size - aligned, access=mmap.ACCESS_READ, offset=aligned) as data:
-                        pos = begin - aligned
+                        pos = self.position - aligned
                         if begin != self.position:
-                            # A gap can contain a completion. Forget pending calls rather than guess.
+                            # Normal tool observations are bounded to the recent tail.
+                            # Question lifecycles can span a much larger tool result.
                             self.active.clear()
                             self.returns.clear()
                             self.typed_finishes.clear()
-                            newline = data.find(b"\n", pos)
-                            if newline < 0:
-                                return None
-                            pos = newline + 1
                         while not self.closed and (newline := data.find(b"\n", pos)) >= 0:
-                            self._record(data, pos, newline, aligned + pos)
+                            self._record(data, pos, newline, aligned + pos, questions_only=aligned + pos < begin)
                             pos = newline + 1
                         self.position = aligned + pos
         except (OSError, ValueError, OverflowError):
@@ -370,12 +455,17 @@ class CodexActivity:
                              and wall - previous.last_stamp < self.ttl)
                 tool_kind = tool_at = recent_call = None
                 finished_calls = None
+                questions = None
                 if status == "inProgress":
                     created, began, ended = db.execute(_ITEM_TIMES, (session, turn)).fetchone()
                     last_item = max(created or 0, began or 0, ended or 0) / 1000
                     stamp = max(started or 0, last_item)
                     rollout = previous.rollout if same_turn else _RolloutCalls.open(self.home, path, session, offset)
                     dispatched = rollout.latest(wall, self.ttl) if rollout else None
+                    if rollout:
+                        questions = rollout.questions
+                        stamp = max(stamp, questions.updated)
+                    asking = bool(questions and questions.pending and not rollout.closed)
                     if rollout and not rollout.closed:
                         finished_calls = {call: mono - (wall - stamp) for call, stamp in rollout.finished.items()}
                     if dispatched:
@@ -390,6 +480,7 @@ class CodexActivity:
                     latest = db.execute(_LATEST_TOOL, (
                         session, turn, *_ITEM_KINDS, (wall - self.ttl) * 1000, wall * 1000,
                         max(watch.joined, wall - RECENT_TOOL_SECONDS) * 1000, wall * 1000,
+                        asking,
                     )).fetchone()
                     if latest:
                         item_type, began, finished = latest
@@ -416,6 +507,13 @@ class CodexActivity:
                         tool_at = mono - (wall - finish)
                         detail = "Codex 已记录工具返回，绿灯短显 1.5 秒。"
                         refresh = min(refresh, tool_at + RECENT_TOOL_SECONDS)
+                    if asking:
+                        local = ((observation == "running_tool" and tool_kind == "local")
+                                 or any(kind == "local" for _, kind in rollout.active.values()))
+                        state = "attention"
+                        observation, tool_kind = ("running_tool", "local") if local else ("pending_input", None)
+                        tool_at = recent_call = None
+                        detail = "Codex 的问题正在等待回答。"
                 elif status in {"completed", "interrupted", "failed"}:
                     if not same_turn:
                         if not subagent or completed is None:
@@ -454,6 +552,8 @@ class CodexActivity:
                     row["tool_kind"] = tool_kind
                 if finished_calls:
                     row["finished_calls"] = finished_calls
+                if questions and questions.resolved:
+                    row["resolved_questions"] = tuple(questions.resolved)
                 if recent_call:
                     row["recent_call"] = recent_call
                 output.append(row)

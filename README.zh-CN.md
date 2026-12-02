@@ -21,7 +21,7 @@ Rust 桌面版默认接入 10 种 Codex Hook。接收器按会话汇总正在运
 | `PreToolUse` | 普通工具开始 → `tool_start` | 本地命令、文件修改（如 `exec_command`、`apply_patch`）让角色原地打铁。网页搜索、抓取（如 `web.run`）让它原地发报、接收回波。工具类别未知时，亮绿灯走路。 |
 | `PreToolUse`、`PostToolUse` | 进入或结束被动等待（如 `wait_agent`、`wait_threads`、`sleep`）→ `waiting` | 只有等待时，角色亮黄灯思考。 |
 | `PreToolUse`、`PermissionRequest` | 调用 `request_user_input` 或 `request_user_input_async` 提问，或工具请求权限 → `attention` | 亮红灯、举手等你处理。同时有独立本地工具运行时，角色会**边打铁，边举手**。 |
-| `PostToolUse` | 工具或提问返回 → `tool_end` | 结束对应调用，清除与它匹配的待处理提示。还有工具或提问时，继续显示对应动作。正常回到思考时，打铁或发报先播完当前一轮，再收势。 |
+| `PostToolUse` | 工具或提问返回 → `tool_end` | Codex 桌面版送达异步问题卡片后，角色持续举手，直到用户处理完待答的问题。还有工具或提问时，继续显示对应动作。正常回到思考时，打铁或发报先播完当前一轮，再收势。 |
 | `Stop`、`Interrupt`、`SubagentStop` | 回合完成、中断或子 Agent 停止 → `end` | 对应角色收工坐下。持续停止满 60 秒后，从坐姿播放一次「灯芯开花」并收起。同一会话再次活动时可以回来。 |
 | `SessionEnd` | 会话断开 → `detach` | 接收器移除这条会话的 Hook 状态。已坐下的角色沿用原有退场计时。 |
 
