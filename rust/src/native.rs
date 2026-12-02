@@ -5,6 +5,7 @@ mod live;
 pub(crate) mod live_tray;
 use avatar::{Avatar, Platform, Scene};
 pub use live::run_live;
+mod stride;
 mod surface;
 
 use crate::{
@@ -24,6 +25,22 @@ use std::{
     time::{Duration, Instant},
 };
 use surface::{Dib, HEIGHT, Placement, WIDTH, capture_pose, fade_from_pose, set_shape};
+
+fn walk_span(bounds: RECT) -> [f64; 2] {
+    [
+        f64::from((bounds.right - bounds.left - WIDTH).max(1)),
+        f64::from((bounds.bottom - bounds.top - HEIGHT).max(1)),
+    ]
+}
+
+fn desktop_clock(pack: &Pack, motion: &Motion) -> crate::motion::ClipClock {
+    let mut clock = crate::motion::ClipClock::from(pack.timing(motion));
+    clock.stride = pack.stride_size(motion).map(|(length, [w, h])| {
+        let displayed = Placement::new([0, 0, w, h]);
+        length * f64::from(displayed.w) / f64::from(w)
+    });
+    clock
+}
 use windows::{
     Win32::{
         Foundation::*,
@@ -706,14 +723,20 @@ pub fn run(
             motion.restart_at_current_position();
             selected = pending_pack.take().unwrap_or(cycle_start_pack);
         }
+        motion.set_walk_span(walk_span(bounds));
         if let Some(preview) = &mut preview {
             preview.seconds += dt;
         } else if held {
-            motion.advance(dt, |m| packs[selected].timing(m));
+            motion.advance(dt, |m| desktop_clock(&packs[selected], m));
         } else {
-            scenario.advance(dt, &mut motion, &mut selected, packs.len(), |idx, m| {
-                packs[idx].timing(m)
-            });
+            scenario.advance(
+                dt,
+                &mut motion,
+                &mut selected,
+                packs.len(),
+                drag.is_none(),
+                |idx, m| desktop_clock(&packs[idx], m),
+            );
         }
         // A stopped session can resume within the same replay, including mid-bloom.
         if !motion.departing()

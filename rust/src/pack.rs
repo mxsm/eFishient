@@ -127,6 +127,17 @@ pub struct Frame {
     pub rect: [u32; 4],
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct GroundFrame {
+    pub contact: [f64; 2],
+    pub size: [u32; 2],
+    pub walk_size: [u32; 2],
+    pub length: f64,
+    // Even/odd identifies the supporting boot. A turn retains its entry boot.
+    pub stance: u8,
+    pub turning: bool,
+}
+
 #[derive(Debug)]
 pub struct Pack {
     pub id: String,
@@ -234,6 +245,10 @@ impl Manifest {
         manifest
             .playback
             .validate(|id| manifest.clips.contains_key(id))?;
+        manifest.playback.validate_strides(|id| {
+            let clip = &manifest.clips[id];
+            (clip.frames.len(), manifest.pages[clip.page].frame_size)
+        })?;
         Ok(manifest)
     }
 }
@@ -449,6 +464,37 @@ impl Pack {
         })
     }
 
+    pub fn stride_size(&self, motion: &Motion) -> Option<(f64, [u32; 2])> {
+        let (walk, _, _, stride) = self.playback.stride(motion)?;
+        Some((stride.length, self.specs[self.clips[walk].page].frame_size))
+    }
+
+    pub fn ground_frame(&self, motion: &Motion, clip: &str, phase: f64) -> Option<GroundFrame> {
+        let (walk, turn, entry, stride) = self.playback.stride(motion)?;
+        let turning = turn == Some(clip);
+        let points = if turning {
+            stride.turn_contacts.as_ref()?
+        } else if walk == clip {
+            &stride.contacts
+        } else {
+            return None;
+        };
+        let i = ((phase.clamp(0.0, 1.0) * points.len() as f64) as usize).min(points.len() - 1);
+        let size = self.specs[self.clips[clip].page].frame_size;
+        Some(GroundFrame {
+            contact: points[i],
+            size,
+            walk_size: self.specs[self.clips[walk].page].frame_size,
+            length: stride.length,
+            stance: u8::from(if turning {
+                entry.rem_euclid(1.0) >= 0.5
+            } else {
+                i >= points.len() / 2
+            }),
+            turning,
+        })
+    }
+
     pub fn clip_names(&self) -> impl Iterator<Item = &str> {
         self.clips.keys().map(String::as_str)
     }
@@ -505,6 +551,54 @@ mod tests {
             .write_image(&[0x7f; 32], 4, 2, image::ExtendedColorType::Rgba8)
             .unwrap();
         blob
+    }
+
+    #[test]
+    fn stride_metadata_matches_its_walk_and_turn_exposures_in_source_pixels() {
+        let mut doc = json!({
+            "schemaVersion":2,"name":"test","id":"test",
+            "pages":[{"atlas":"atlas.png","frameSize":[2,1],"columns":2}],
+            "clips":{
+                "s":{"page":0,"frames":[0,3],"fps":8,"loop":true},
+                "pivot":{"page":0,"frames":[0],"fps":8,"loop":false}
+            },
+            "slots":sample()["slots"],
+            "playback":{"gaits":[{"clip":"s","turn":"pivot","entry":0.25}]}
+        });
+        let valid = json!({"length":3.0,"contacts":[[1.25,0],[0.25,0]],"turnContacts":[[1,0]]});
+        let parse = |doc: &Value| Manifest::parse(doc.to_string().as_bytes());
+        assert!(parse(&doc).is_ok()); // Older v2 packs still use timed gaits.
+        doc["playback"]["gaits"][0]["stride"] = valid.clone();
+        assert!(parse(&doc).is_ok());
+        for (key, invalid) in [
+            ("length", json!(0)),
+            ("length", json!(5)),
+            ("contacts", json!([[0, 0]])),
+            ("contacts", json!([[0, 0], [2, 0]])),
+            ("contacts", json!([[0], [1, 0]])),
+            ("turnContacts", json!([[0, 1]])),
+            ("turnContacts", json!([])),
+            ("turnContacts", Value::Null),
+        ] {
+            let mut invalid_doc = doc.clone();
+            invalid_doc["playback"]["gaits"][0]["stride"][key] = invalid;
+            assert!(parse(&invalid_doc).is_err(), "{key}");
+        }
+        doc["playback"]["gaits"][0]["turn"] = json!("missing");
+        assert!(parse(&doc).is_err());
+        doc["playback"]["gaits"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("turn");
+        assert!(parse(&doc).is_err()); // No orphan turn contacts.
+        doc["playback"]["gaits"][0]["stride"]
+            .as_object_mut()
+            .unwrap()
+            .remove("turnContacts");
+        assert!(parse(&doc).is_ok());
+        doc["clips"]["s"]["frames"] = json!([0, 1, 2]);
+        doc["playback"]["gaits"][0]["stride"]["contacts"] = json!([[0, 0], [1, 0], [0, 0]]);
+        assert!(parse(&doc).is_err());
     }
 
     fn decode(value: &Value, png: &[u8]) -> Result<Pack, String> {

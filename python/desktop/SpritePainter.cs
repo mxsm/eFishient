@@ -615,6 +615,18 @@ namespace EFishientDesktop
             return IsWalkVariant(gait) && Art.Value.Clips.TryGetValue(gait, out clip) ? clip : Art.Value.Clips["working"];
         }
 
+        private static float FootLine(float height, Clip clip, float scale)
+        {
+            return height * .948f - clip.Below * scale;
+        }
+
+        internal static PointF WalkRegistration(Size size, string gait, out float scale)
+        {
+            Clip clip = WalkClip(gait);
+            scale = ScaleFor(clip, size.Width, size.Height);
+            return new PointF(size.Width * .5f, FootLine(size.Height, clip, scale));
+        }
+
         internal static void WalkMetrics(Size size, string gait, out double stride, out double cycle, out double turnEntry)
         {
             Clip clip = WalkClip(gait);
@@ -702,7 +714,7 @@ namespace EFishientDesktop
                 Foot = new PointF(wait ? 11 : -44, -1)
             };
             float scale = ScaleFor(clip, size.Width, size.Height);
-            float x = size.Width * .5f, y = size.Height * .948f - clip.Below * scale;
+            float x = size.Width * .5f, y = FootLine(size.Height, clip, scale);
             return new BodyLine {
                 Foot = new PointF(x + marks.Foot.X * scale, y + marks.Foot.Y * scale * stretchY),
                 Crown = new PointF(x + marks.Crown.X * scale, y + marks.Crown.Y * scale * stretchY)
@@ -798,7 +810,7 @@ namespace EFishientDesktop
                 float size = clip.Height * scale;
                 float travel = Math.Min(w * .11f, Math.Max(0, w * .455f - clip.Reach * scale));
                 float x = bounds.X + w / 2 + (float)p.X * travel;
-                float y = bounds.Y + h * .948f - clip.Below * scale + (float)p.Y * size;
+                float y = bounds.Y + FootLine(h, clip, scale) + (float)p.Y * size;
                 GraphicsState original = g.Save();
                 try
                 {

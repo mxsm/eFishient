@@ -48,6 +48,8 @@ These clips show the default animation pack in action. To try one on your deskto
 <details>
 <summary>Four walks and their turns</summary>
 
+The Rust desktop pet matches each walk to the distance it travels. Watch the planted boot as the other leg swings past and the lamp shifts its weight. [Walk-cycle design and key poses](assets/design/walklight-natural-stride.md)
+
 | Gait | Walking | Slowing to turn |
 | :---: | :---: | :---: |
 | Natural stride | ![Walking at an easy pace](assets/design/walklight-actions/working.gif) | ![The natural stride slows at the turning point](assets/design/walklight-actions/turn_working.gif) |

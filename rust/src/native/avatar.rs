@@ -1,3 +1,4 @@
+use super::stride::{FootProjection, GroundedWalk};
 use super::*;
 use crate::pack::Frame;
 pub(super) struct Platform {
@@ -46,10 +47,19 @@ pub(super) struct Avatar {
     window: Window,
     pub shown: bool,
     drawing: Option<(usize, Frame, bool, u8, u8, Option<Frame>)>,
+    ground: GroundedWalk,
+    ground_area: Option<(usize, [i32; 4])>,
+    last_projection: Option<FootProjection>,
     last_body: Option<(usize, Frame, bool)>,
     last_location: Option<(i32, i32)>,
-    departure_pose: Option<Page>,
-    was_departing: bool,
+    captured_pose: Option<Page>,
+    transition: Option<Transition>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Transition {
+    Departure,
+    Plant,
 }
 pub(super) struct Presented<'a> {
     pub at: POINT,
@@ -130,12 +140,15 @@ impl Avatar {
             label,
             gpu,
             dib,
+            ground: GroundedWalk::default(),
+            ground_area: None,
+            last_projection: None,
             shown: false,
             drawing: None,
             last_body: None,
             last_location: None,
-            departure_pose: None,
-            was_departing: false,
+            captured_pose: None,
+            transition: None,
         })
     }
     pub(super) fn hwnd(&self) -> HWND {
@@ -154,10 +167,13 @@ impl Avatar {
         }
     }
     pub(super) fn invalidate(&mut self) {
+        self.ground.reset();
+        self.ground_area = None;
+        self.last_projection = None;
         self.drawing = None;
         self.last_body = None;
-        self.departure_pose = None;
-        self.was_departing = false;
+        self.captured_pose = None;
+        self.transition = None;
     }
     pub(super) fn rename(&mut self, platform: &Platform, title: &str) -> Result<(), String> {
         let hwnd = self.hwnd();
@@ -213,15 +229,60 @@ impl Avatar {
             Some(p) => Some((p.clip.as_str(), p.phase(current))),
             None => current.presentation(motion),
         };
-        let departing = preview.is_none() && motion.departing();
-        if departing && !self.was_departing {
-            self.departure_pose = self
-                .last_body
-                .map(|(pack, frame, right)| capture_pose(&packs[pack].pixels(frame), right));
-        } else if !departing {
-            self.departure_pose = None;
+        let area = (
+            selected,
+            [bounds.left, bounds.top, bounds.right, bounds.bottom],
+        );
+        if self.ground_area != Some(area) || drag.is_some() {
+            self.ground.reset();
         }
-        self.was_departing = departing;
+        self.ground_area = Some(area);
+        let ground_frame = visual
+            .filter(|_| preview.is_none() && drag.is_none())
+            .and_then(|(clip, phase)| current.ground_frame(motion, clip, phase));
+        let projection = if let Some(foot) = ground_frame {
+            let [w, h] = foot.size;
+            let placed = Placement::new([0, 0, w, h]);
+            Some(self.ground.project(
+                foot,
+                motion,
+                [f64::from(at.x), f64::from(at.y)],
+                [
+                    f64::from(placed.w) / f64::from(w),
+                    f64::from(placed.h) / f64::from(h),
+                ],
+            ))
+        } else {
+            self.ground.reset();
+            None
+        };
+        let departing = preview.is_none() && motion.departing();
+        // Catch a moving foot on the very first planted tool pose. The route
+        // already stopped, and an incoming approval can interrupt immediately.
+        const PLANT_SECONDS: f64 = 0.10;
+        let transition = if departing {
+            Some(Transition::Departure)
+        } else if preview.is_none()
+            && !reduce
+            && matches!(motion.slot(), crate::motion::TOOL_LOCAL | "tool.network")
+            && motion.previous_slot() == "working"
+            && motion.slot_seconds() < PLANT_SECONDS
+            && (self.last_projection.is_some() || self.transition == Some(Transition::Plant))
+        {
+            Some(Transition::Plant)
+        } else {
+            None
+        };
+        if transition.is_some() && self.transition != transition {
+            self.captured_pose = self.last_body.map(|(pack, frame, right)| {
+                let raw = packs[pack].pixels(frame);
+                let projected = self.last_projection.map(|p| p.paint(&raw));
+                capture_pose(projected.as_ref().unwrap_or(&raw), right)
+            });
+        } else if transition.is_none() {
+            self.captured_pose = None;
+        }
+        self.transition = transition;
         let departure_time = if departing {
             visual.map_or(0.0, |(clip, phase)| {
                 current.clip_duration(clip).unwrap_or(0.0) * phase
@@ -249,8 +310,10 @@ impl Avatar {
                 None
             };
             let mix_len = if reduce { 0.160 } else { 0.105 };
-            let mix = if departing && self.departure_pose.is_some() {
+            let mix = if departing && self.captured_pose.is_some() {
                 (departure_time / mix_len).clamp(0.0, 1.0)
+            } else if transition == Some(Transition::Plant) {
+                (motion.slot_seconds() / PLANT_SECONDS).clamp(0.0, 1.0)
             } else {
                 forge_transition.map_or(1.0, |(_, progress)| progress)
             };
@@ -262,7 +325,7 @@ impl Avatar {
                 (mix * 255.0) as u8,
                 forge_transition.map(|(frame, _)| frame),
             );
-            let changed = self.drawing != Some(key);
+            let changed = self.drawing != Some(key) || self.last_projection != projection;
             let moved = self.last_location != Some((at.x, at.y));
             if departing {
                 self.hover(None);
@@ -291,13 +354,15 @@ impl Avatar {
                 }
                 return Ok(Presented { at, visual });
             }
-            let source = current.pixels(frame);
+            let raw = current.pixels(frame);
+            let projected = projection.map(|p| p.paint(&raw));
+            let source = projected.as_ref().unwrap_or(&raw);
             let outgoing_forge =
                 forge_transition.map(|(frame, _)| capture_pose(&current.pixels(frame), right));
             let blended = if mix < 1.0
-                && let Some(pose) = self.departure_pose.as_ref().or(outgoing_forge.as_ref())
+                && let Some(pose) = self.captured_pose.as_ref().or(outgoing_forge.as_ref())
             {
-                let mut next = capture_pose(&source, right);
+                let mut next = capture_pose(source, right);
                 if reduce {
                     next.bgra.fill(0);
                 }
@@ -308,7 +373,7 @@ impl Avatar {
             let (page, face) = if let Some(img) = &blended {
                 (img, true)
             } else {
-                (source.as_ref(), right)
+                (source, right)
             };
             let rect = [0, 0, page.width, page.height];
             if let Some(g) = &mut self.gpu {
@@ -355,6 +420,7 @@ impl Avatar {
                 self.shown = true;
             }
             self.drawing = Some(key);
+            self.last_projection = projection;
             self.last_body = Some((selected, frame, right));
             self.last_location = Some((at.x, at.y));
         } else if self.shown {

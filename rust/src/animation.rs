@@ -22,6 +22,24 @@ struct Gait {
     turn: Option<String>,
     #[serde(default)]
     entry: f64,
+    #[serde(default, deserialize_with = "present_value")]
+    stride: Option<Stride>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct Stride {
+    pub length: f64,
+    pub contacts: Vec<[f64; 2]>,
+    #[serde(default, deserialize_with = "present_value")]
+    pub turn_contacts: Option<Vec<[f64; 2]>>,
+}
+
+// Optional metadata may be omitted. If supplied, it must be a typed JSON value.
+fn present_value<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    input: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(input).map(Some)
 }
 
 #[derive(Debug, Deserialize)]
@@ -129,6 +147,49 @@ impl ThoughtOrder {
 }
 
 impl Playback {
+    pub fn validate_strides(
+        &self,
+        dimensions: impl Fn(&str) -> (usize, [u32; 2]),
+    ) -> Result<(), String> {
+        for gait in &self.gaits {
+            let Some(stride) = &gait.stride else { continue };
+            let (count, [width, _]) = dimensions(&gait.clip);
+            let valid = |clip: &str, points: &[[f64; 2]]| {
+                let (n, [w, h]) = dimensions(clip);
+                points.len() == n
+                    && points.iter().all(|[x, y]| {
+                        (0.0..f64::from(w)).contains(x) && (0.0..f64::from(h)).contains(y)
+                    })
+            };
+            if !(stride.length > 0.0 && stride.length <= f64::from(width) * 2.0)
+                || count < 2
+                || !count.is_multiple_of(2)
+                || !valid(&gait.clip, &stride.contacts)
+                || !match (&gait.turn, &stride.turn_contacts) {
+                    (Some(clip), Some(points)) => valid(clip, points),
+                    (None, None) => true,
+                    _ => false,
+                }
+            {
+                return Err(format!("步态 {} 的步幅或支撑点无效", gait.clip));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn stride(&self, motion: &Motion) -> Option<(&str, Option<&str>, f64, &Stride)> {
+        if motion.slot() != "working" {
+            return None;
+        }
+        let gait = self.gait(motion)?;
+        Some((
+            &gait.clip,
+            gait.turn.as_deref(),
+            gait.entry,
+            gait.stride.as_ref()?,
+        ))
+    }
+
     pub fn validate(&self, exists: impl Fn(&str) -> bool) -> Result<(), String> {
         let reference = |name: &str| {
             if exists(name) {
@@ -252,7 +313,11 @@ impl Playback {
         match motion.slot() {
             "working" => {
                 let gait = self.gait(motion)?;
-                let phase = motion.phase();
+                let phase = if gait.stride.is_some() {
+                    motion.stride_phase()
+                } else {
+                    motion.phase()
+                };
                 let Some(turn) = &gait.turn else {
                     return Some((&gait.clip, phase));
                 };
@@ -261,6 +326,11 @@ impl Playback {
                 let speed = motion.horizontal_speed_fraction();
                 if speed < 0.14 {
                     return Some((turn, smooth(1.0 - speed / 0.14)));
+                }
+                if gait.stride.is_some()
+                    && let Some(approach) = motion.grounded_approach(gait.entry)
+                {
+                    return Some((&gait.clip, approach));
                 }
                 let blend = smooth((0.22 - speed) / 0.08);
                 let error = gait.entry - phase;

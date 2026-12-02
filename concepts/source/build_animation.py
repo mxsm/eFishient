@@ -24,8 +24,6 @@ PAD = 38
 TAU = math.tau
 RESAMPLE = Image.Resampling.BICUBIC
 WALK_FRAMES = 60
-WALK_STRIDE = 232  # Pixels travelled in one complete left/right cycle in original artwork.
-STANCE = .58
 TURN_ENTRY = .25
 
 
@@ -269,26 +267,40 @@ def turn_boot(boot, target, amount):
     return result,(pivot[0],(1-amount)*pivot[1]+amount*other_pivot[1])
 
 
-def foot_pose(phase, stride=WALK_STRIDE, stance=STANCE, clearance=40, heel=13, push=17, toe_up=0, reach=0):
-    # A world-space contact remains planted as the body advances one stride per cycle.
-    x = stride*(stance/2 - phase)
-    if phase < stance:
-        toe = -heel * (1-smooth(phase/.13)) + push*smooth((phase-.40)/(stance-.40))
+def foot_pose(phase, timing, rear):
+    x = timing.stride*(timing.stance/2 - phase)
+    if phase < timing.stance:
+        flat_end = timing.flat_end / WALK_FRAMES
+        toe = -timing.heel*(1-smooth(phase*WALK_FRAMES/timing.flat_start))
+        toe += timing.push*smooth((phase-flat_end)/(timing.stance-flat_end))
         return x, 0, math.radians(toe)
-    t = (phase-stance)/(1-stance)
+    t = (phase-timing.stance)/(1-timing.stance)
     arc = math.sin(math.pi*t)**2
-    lift = clearance * arc * (1+.14*math.sin(TAU*t))
-    toe = push + 6*smooth(t/.20) - (push+6+heel)*smooth((t-.20)/.65) - toe_up*arc
-    return x + stride*swing_progress(t) + reach*arc, lift, math.radians(toe)
+    lift = timing.clearance[0 if rear else 1] * arc * (1+.18*math.sin(TAU*t))
+    toe = timing.push + 6*smooth(t/.20) - (timing.push+6+timing.heel)*smooth((t-.20)/.67)
+    toe -= timing.toe_up*arc
+    return x + timing.stride*swing_progress(t), lift, math.radians(toe)
 
 
-def shin(image, hip, ankle, lift, roll, far, turn=0):
+def roll_on_sole(outline, angle):
+    """Ankle displacement for a rolling painted sole, with no slip at the tangent."""
+    x, y = outline
+    # For a small rotation the stationary ground point contributes height*d(angle)
+    # to ankle X. Integrate the actual heel/toe contour, including its rounded ends.
+    angles = np.linspace(0, angle, max(2, math.ceil(abs(math.degrees(angle))) + 1))
+    heights = (x[:, None]*np.sin(angles) + y[:, None]*np.cos(angles)).max(axis=0)
+    advance = float(np.sum((heights[1:] + heights[:-1])*.5*np.diff(angles)))
+    return advance, heights[-1]
+
+
+def shin(image, hip, ankle, lift, roll, far, turn=0, compression=0):
     """Tapered rubber leg. The instep and the hip both overlap the painted art."""
     a, b = np.array(hip), np.array(ankle)
     rad = math.radians(roll)
     shaft = np.array([-math.sin(rad),math.cos(rad)])
     b = b + shaft*8  # The shin enters the aperture; the original cuff covers its tip.
-    thigh = a + [(b[0]-a[0])*.54 + 5*(1-2*turn if far else 1) + lift*.46, (b[1]-a[1])*.29]
+    thigh = a + [(b[0]-a[0])*.54 + 5*(1-2*turn if far else 1) + lift*.46 + compression,
+                 (b[1]-a[1])*.29]
     calf = b - shaft*24
     t = np.linspace(0, 1, 27)[:,None]
     spine = (1-t)**3*a + 3*(1-t)**2*t*thigh + 3*(1-t)*t**2*calf + t**3*b
@@ -306,6 +318,8 @@ def shin(image, hip, ankle, lift, roll, far, turn=0):
 
 
 def walking(sheet, gait=None):
+    from gait_animation import NATURAL, weight_transfer
+    timing = gait.timing if gait else NATURAL
     # The first key supplies the swinging arms and housing; the passing keys
     # supply separate left/right boots with different cuffs, toes and highlights.
     upper = key(sheet,(139,3,376,571))
@@ -313,6 +327,8 @@ def walking(sheet, gait=None):
                         (233,429),(184,431),(143,430),(124,426),(105,419),(0,417)])
     left_arm = upper.crop((0,278,119,407))
     left_arm = cut(left_arm, [(0,0),(80,0),(118,10),(118,43),(80,57),(78,129),(0,129)])
+    near_glove = cut(left_arm, [(0,0),(53,0),(53,34),(59,45),(70,52),(80,53),
+                               (86,63),(86,129),(0,129)])
     right_arm = upper.crop((285,252,376,384))
     right_arm = cut(right_arm, [(26,0),(91,0),(91,132),(4,132),(4,101),(19,78),(26,56),(16,44)])
     torso = cut(upper, [(0,0),(376,0),(376,256),(287,256),(290,281),(298,294),
@@ -325,56 +341,69 @@ def walking(sheet, gait=None):
     near = make_boot(key(sheet,(739,631,383,576)),
                      [(187,461),(214,461),(220,474),(249,474),(256,465),(312,465),
                       (312,577),(187,577)], (238,480))
-    legs = [(0, 166, 182, far, sole(*far), True), (.5, 218, 204, near, sole(*near), False)]
+    # At the turning key the near foot is already planted at its frontal boot
+    # position. Only the lifted far foot needs a gathering step to face forward.
+    near_x = 236 - timing.stride*(timing.stance/2 - TURN_ENTRY)
+    legs = [(0, 166, near_x-8, far, sole(*far), True),
+            (.5, 218, near_x, near, sole(*near), False)]
     front_far=(near[0].transpose(Image.Transpose.FLIP_LEFT_RIGHT),(near[0].width-near[1][0],near[1][1]))
     other_glove = left_arm.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
     margin_x = PAD + (54 if gait else 0)
     def render(i, turn=0):
         phase = (.5 + i/WALK_FRAMES) % 1
         beat = TAU*phase
-        down = (1-turn)*4.1*math.cos(2*(beat-.43))
-        rock = (1-turn)*math.radians(.95)*math.sin(beat-.18)
+        load = weight_transfer(phase, timing.load)
+        down = (1-turn)*6.7*load
+        rock = (1-turn)*math.radians(1.05*math.sin(beat-.18) + .55*load)
         body_x = margin_x + 190 + (1-turn)*1.8*math.sin(beat+.30)
         if gait:
             down, rock, shift = gait.carry(beat, turn)
             body_x = margin_x + 190 + shift
-        body_y = PAD + 411 + down
+        # Take weight on the planted near boot while the far foot comes down;
+        # the front pose bears weight on both soles before the facing changes.
+        body_x += 8*math.sin(math.pi*turn)
+        body_y = PAD + 411 + down + 6*math.sin(math.pi*turn)
         def joint(x, y):
             dx, dy = x-190, y-411
             return (body_x + dx*math.cos(rock)-dy*math.sin(rock),
                     body_y + dx*math.sin(rock)+dy*math.cos(rock))
         canvas = Image.new("RGBA", (upper.width+2*margin_x, upper.height+2*PAD))
         for shift, hip_x, step_x, boot, support, rear in legs:
-            travel, lift, roll = foot_pose((phase + shift) % 1, *(gait.step(rear) if gait else ()))
-            travel *= 1-turn
-            lift *= 1-turn
-            roll *= 1-turn
+            foot_phase = (phase + shift) % 1
+            travel, lift, roll = foot_pose(foot_phase, timing, rear)
+            gather = smooth(min(1., turn/.8))
+            lift *= 1-gather
+            roll *= 1-gather
             if rear and turn:
                 boot=front_far if turn==1 else turn_boot(far,front_far,turn)
                 support=sole(*boot)
-            sx, sy = support
-            sole_height = np.max(sx*math.sin(roll) + sy*math.cos(roll))
-            # Rotate around the sole during heel strike and toe-off. On the flat
-            # part of stance the ankle moves exactly opposite to the desktop.
-            rest_x = 144 if rear else 236
-            foot_x = margin_x + step_x + (rest_x-step_x)*turn + travel + sy.max()*math.sin(roll)
-            foot_y = PAD + 568 - (4*(1-turn) if rear else 0) - lift - sole_height
+            roll_x, sole_height = roll_on_sole(support, roll)
+            ground_x = step_x + travel
+            if rear:
+                ground_x += (144-ground_x)*gather
+            ground_y = 568 - (4*(1-gather) if rear else 0)
+            foot_x = margin_x + ground_x + roll_x
+            foot_y = PAD + ground_y - lift - sole_height
             ankle = foot_x, foot_y
-            shin(canvas, joint(hip_x+(158-hip_x if rear else 222-hip_x)*turn,411), ankle, lift, math.degrees(roll), rear, turn)
+            knee = 13*max(0, load)*(1-turn) if foot_phase < timing.stance else 0
+            shin(canvas, joint(hip_x+(158-hip_x if rear else 222-hip_x)*turn,411),
+                 ankle, lift, math.degrees(roll), rear, turn, knee)
             place_rigid(canvas, boot[0], boot[1], ankle, roll)
+            if (i >= WALK_FRAMES/2) == rear:
+                contact = (ground_x-190, ground_y-568)
         # Each glove follows an arc around its own shoulder; the elbows no longer
         # stretch the housing. The swing follows the opposite foot with a slight lag.
         if gait:
             gait.arms(canvas, joint, beat, turn, front=False)
         else:
-            swing = math.cos(beat-.23)
-            left_angle = rock + math.radians(19*swing*(1-turn)-12*turn)
+            swing = -math.cos(beat-.16)
+            left_angle = rock + math.radians((-31+33*swing)*(1-turn)-12*turn)
             place_rigid(canvas, left_arm, (100,25), joint(100+7*turn,303+7*turn), left_angle)
             # As the rear shoulder rotates away the bent arm passes behind the shell.
             tuck = smooth(turn/.70)
             if tuck < 1:
                 place_rigid(canvas, right_arm, (14,102), joint(299-99*tuck,354-39*tuck),
-                            rock + math.radians(21*swing*(1-tuck)+76*tuck))
+                            rock + math.radians(24*swing*(1-tuck)+76*tuck))
             if turn:
                 reveal = smooth((turn-.25)/.70)
                 place_rigid(canvas, other_glove, (left_arm.width-100,25),
@@ -385,11 +414,16 @@ def walking(sheet, gait=None):
         place_rigid(canvas, body, (190,411), (body_x,body_y), rock)
         if gait:
             gait.arms(canvas, joint, beat, turn, front=True)
-        return canvas, (margin_x+190,PAD+568)
-    frames = [render(i) for i in range(WALK_FRAMES)]
+        else:
+            # The near glove travels in front of the side panel. Its original
+            # shoulder remains behind the case, concealing the extraction edge.
+            place_rigid(canvas, near_glove, (100,25), joint(100+7*turn,303+7*turn), left_angle)
+        return (canvas, (margin_x+190,PAD+568)), contact
+    frames, contacts = zip(*(render(i) for i in range(WALK_FRAMES)))
     # The first turn key is the actual passing pose. Only store the eight new keys.
-    turns = [render(round(WALK_FRAMES*TURN_ENTRY), smooth(i/8)) for i in range(1,9)]
-    return frames, turns
+    entry = round(WALK_FRAMES*TURN_ENTRY)
+    turns, turn_contacts = zip(*(render(entry, smooth(i/8)) for i in range(1,9)))
+    return frames, turns, contacts, [contacts[entry], *turn_contacts]
 
 
 def palm_mask(pose):
@@ -825,44 +859,66 @@ def dual_revolver_clip():
             "fps": FPS, "pingPong": False, "frames": frames, "anchors": [FOOT] * len(frames)}
 
 
+def bake_walk(staging, sheet, name, gait, timing, scale):
+    path = "walklight-walk.png" if gait is None else f"walklight-gaits-{gait.name}.png"
+    frames, turns, contacts, turn_contacts = walking(sheet, gait)
+    # pack() scales the whole canvas to integer dimensions before cropping. Retain
+    # the same subpixel registration for the virtual point underneath each ankle.
+    canvas, (ax, ay) = frames[0]
+    sx = round(canvas.width*scale) / canvas.width
+    sy = round(canvas.height*scale) / canvas.height
+    def marks(points):
+        return [[round((ax+x)*sx-round(ax*sx), 4), round((ay+y)*sy-round(ay*sy), 4)]
+                for x, y in points]
+    meta = {"image":path, "referenceHeight":round(580*scale), "fps":WALK_FRAMES/timing.period,
+            "pingPong":False, "strideLength":round(timing.stride*sx, 4)}
+    turning = {}
+    pack({name:(frames,meta), "turn":(turns,turning)}, staging/path, scale=scale)
+    entry = round(WALK_FRAMES*TURN_ENTRY)
+    meta.update(turnEntryPhase=TURN_ENTRY, turnFrames=[meta["frames"][entry]]+turning["frames"],
+                turnAnchors=[meta["anchors"][entry]]+turning["anchors"],
+                contacts=marks(contacts), turnContacts=marks(turn_contacts))
+    return meta
+
+
+def bake_walks(staging):
+    from gait_animation import Gait, Hands, NATURAL, STYLES, SCALE as gait_scale
+    with Image.open(SOURCE/"走走灯-三种前进步态设计.png") as design:
+        hands = Hands(design)
+    with Image.open(SOURCE/"walklight-walk.png") as sheet:
+        walks = {"working": bake_walk(staging, sheet, "working", None, NATURAL, SCALE)}
+        for name, timing in STYLES.items():
+            state = "walk_" + name
+            walks[state] = bake_walk(staging, sheet, state, Gait(name, hands), timing, gait_scale)
+    return walks
+
+
 def main():
-    files = {"walk":["working"], "alert":["waiting","attention"], "rest":["stopped","offline"]}
-    timing = {"working":(580,WALK_FRAMES), "waiting":(590,9.6), "attention":(596,36),
+    files = {"alert":["waiting","attention"], "rest":["stopped","offline"]}
+    timing = {"waiting":(590,9.6), "attention":(596,36),
               "stopped":(695,17), "offline":(695,5.32)}
     metadata = {}
     with tempfile.TemporaryDirectory(dir=OUT) as temporary:
         staging = Path(temporary)
+        walks = bake_walks(staging)
+        metadata["working"] = walks["working"]
         for name, states in files.items():
             path = "walklight-"+name+".png"
             with Image.open(SOURCE/path) as source:
                 specs = {}
                 for state in states:
-                    if state == "working":
-                        poses, turns = walking(source)
-                    else:
-                        poses = quiet_poses(source,state)
+                    poses = quiet_poses(source,state)
                     height, fps = timing[state]
                     meta = {"image":path,"referenceHeight":round(height*SCALE),"fps":fps}
-                    if state=="working": meta.update(pingPong=False, strideLength=WALK_STRIDE*SCALE)
                     if state=="stopped": meta["poster"]=len(poses)-1
                     specs[state] = poses,meta
                     metadata[state] = meta
-                if "working" in states:
-                    # Append turn cuts to the same packed texture without including
-                    # them in the regular stepping cycle.
-                    turn_meta = {}
-                    specs["turn"] = turns, turn_meta
                 pack(specs, staging/path)
                 if "waiting" in states:
                     append_thinking(staging/path,metadata["waiting"],thinking(source))
                     thinking_score = runpy.run_path(str(SCRIPTS/"thinking_cues.py"))
                     metadata["waiting"]["cues"] = thinking_score["THINKING_CUES"]
                     metadata["waiting"]["thinking"] = thinking_score["THINKING_POOL"]
-                if "working" in states:
-                    work = metadata["working"]
-                    entry = round(WALK_FRAMES*TURN_ENTRY)
-                    work.update(turnEntryPhase=TURN_ENTRY, turnFrames=[work["frames"][entry]]+turn_meta["frames"],
-                                turnAnchors=[work["anchors"][entry]]+turn_meta["anchors"])
         from tool_animation import TOOL_CLIPS, TOOL_SCALE, generate, save_palette
         tool_path = "walklight-tools.png"
         with Image.open(SOURCE/"walklight-walk.png") as source:
@@ -877,25 +933,7 @@ def main():
         # Keep the original shared tool page intact for the network action.
         from solo_forge import bake_classic
         metadata["local_tool"] = bake_classic(staging)
-        from gait_animation import Gait, Hands, STYLES, SCALE as gait_scale
-        with Image.open(SOURCE/"走走灯-三种前进步态设计.png") as design:
-            hands = Hands(design)
-        gait_paths = []
-        with Image.open(SOURCE/"walklight-walk.png") as source:
-            for name,timing in STYLES.items():
-                state = "walk_" + name
-                path = "walklight-gaits-" + name + ".png"
-                gait_paths.append(path)
-                frames, turns = walking(source, Gait(name, hands))
-                meta = {"image":path, "referenceHeight":round(580*gait_scale),
-                        "fps":WALK_FRAMES/timing.period, "pingPong":False,
-                        "strideLength":timing.stride*gait_scale}
-                turn_meta = {}
-                pack({state:(frames,meta), "turn":(turns,turn_meta)}, staging/path, scale=gait_scale)
-                entry = round(WALK_FRAMES*TURN_ENTRY)
-                meta.update(turnEntryPhase=TURN_ENTRY, turnFrames=[meta["frames"][entry]]+turn_meta["frames"],
-                            turnAnchors=[meta["anchors"][entry]]+turn_meta["anchors"])
-                metadata[state] = meta
+        metadata.update(walks)
         thinking_paths = pack_thinking_gestures(staging, metadata)
         metadata["think_dual_revolvers"] = dual_revolver_clip()
         lines = ["// Generated by concepts/source/build_animation.py from the original painted keys.",
@@ -915,7 +953,7 @@ def main():
         lines.append("};")
         (staging/"walklight-frames.js").write_text("\n".join(lines)+"\n", encoding="utf-8")
         for path in [*("walklight-"+name+".png" for name in files),tool_path,metadata["local_tool"]["image"],
-                     *gait_paths,*thinking_paths,"walklight-frames.js"]:
+                     *(spec["image"] for spec in walks.values()),*thinking_paths,"walklight-frames.js"]:
             dest = OUT/path
             if not dest.is_file() or (staging/path).read_bytes() != dest.read_bytes():
                 (staging/path).replace(dest)

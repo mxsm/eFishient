@@ -100,7 +100,12 @@ namespace EFishientDesktop
                     }
                     atlas.Save(Path.Combine(output,file),ImageFormat.Png);
                 }
-                return new { name=take.Name, atlas=file, frameSize=new[]{Stage.Width,Stage.Height}, columns=columns, frames=frames };
+                float scale = 0;
+                PointF foot = new PointF();
+                if (take.Mode == "act" && (take.Source == "working" || take.Source.StartsWith("walk_")))
+                    foot = SpritePainter.WalkRegistration(Stage.Size, take.Source, out scale);
+                return new { name=take.Name, atlas=file, frameSize=new[]{Stage.Width,Stage.Height}, columns=columns,
+                             frames=frames, registration=new[]{foot.X,foot.Y,scale} };
             } finally { foreach (var frame in images) frame.Dispose(); }
         }
 

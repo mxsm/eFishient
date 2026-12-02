@@ -22,14 +22,28 @@ class Timing:
     heel: float
     push: float
     toe_up: float
+    flat_start: int
+    flat_end: int
+    load: int
 
 
 # The exploratory gait alternates a high inspection step with a low recovery.
+NATURAL = Timing(1., 232, .60, (39, 45), 14, 19, 0, 6, 20, 6)
 STYLES = {
-    "patrol": Timing(1.25, 240, .64, (36, 36), 17, 12, 0),
-    "brisk": Timing(.86, 253, .55, (39, 39), 11, 24, 0),
-    "scout": Timing(1.12, 204, .63, (48, 87), 14, 12, 25),
+    "patrol": Timing(1.25, 210, .65, (31, 33), 11, 12, 0, 6, 24, 7),
+    "brisk": Timing(.86, 258, .56, (43, 46), 14, 25, 0, 5, 19, 5),
+    "scout": Timing(1.12, 202, .63, (46, 78), 16, 14, 17, 9, 23, 9),
 }
+
+
+def weight_transfer(phase, load_frame):
+    """Case travel through contact, compression, passing and rise, twice per cycle."""
+    frame = (phase % .5) * 60
+    keys = ((0, .12), (load_frame, 1.), (15, -.10), (23, -1.), (30, .12))
+    for (start, a), (end, b) in zip(keys, keys[1:]):
+        if frame <= end:
+            t = (frame-start) / (end-start)
+            return a + (b-a) * t*t*(3-2*t)
 
 
 def painted_hand(sheet, box, outline, wrist, magnification):
@@ -109,21 +123,17 @@ class Gait:
         self.hands = hands
         self.gaze = None
 
-    def step(self, rear):
-        t = self.timing
-        reach = (13 if rear else 81) if self.name == "scout" else 0
-        return t.stride, t.stance, t.clearance[0 if rear else 1], t.heel, t.push, t.toe_up, reach
-
     def carry(self, beat, turn):
-        # Light compression just after heel strike and lateral weight transfer.
-        load = math.cos(2*(beat-.49))
+        load = weight_transfer(beat/math.tau, self.timing.load)
         if self.name == "patrol":
-            down, tilt, sway = 3.0*load, -2.7 + .72*math.sin(beat-.26), 2.8
+            down, tilt, sway = 5.1*load, -2.1 + 1.25*math.sin(beat-.26), 2.8
         elif self.name == "brisk":
-            down, tilt, sway = 6.6*load + .65*math.sin(4*beat), 13.4 + 1.7*math.sin(2*beat-.2), 3.5
+            # The standing drawing leans back about eight degrees. Carry its
+            # actual case forward over the ankle for this gait.
+            down, tilt, sway = 7.1*load, 15.8 + 1.5*load, 3.2
         else:
-            down = 4.6*load - 2.3*math.sin(beat-.4)
-            tilt, sway = 1.7 + 1.75*math.sin(beat-.2), 4.4
+            down = 5.9*load - 1.3*math.sin(beat-.4)
+            tilt, sway = 2.3 + 1.6*math.sin(beat-.44), 3.7
         return down*(1-turn), math.radians(tilt)*(1-turn), sway*math.sin(beat+.16)*(1-turn)
 
     def look(self, torso, beat, turn):
@@ -141,14 +151,14 @@ class Gait:
         return head
 
     def arms(self, canvas, joint, beat, turn, front):
-        swing = math.cos(beat-.18)
+        swing = math.cos(beat-.19)
         if self.name == "patrol":
             if not front:
                 # Both hands rest against each other behind the hip. The torso
                 # occludes the clasp completely when it rotates to the front.
                 shoulder = joint(99+35*turn,306)
                 elbow = joint(62+51*turn,322+2*swing)
-                wrist = joint(80+72*turn,362+2.7*swing)
+                wrist = joint(80+72*turn,362+2.7*math.cos(beat-.32))
                 arm(canvas, shoulder, elbow, wrist, self.hands.clasp, -3+3*swing)
             return
         for far in (True, False):
