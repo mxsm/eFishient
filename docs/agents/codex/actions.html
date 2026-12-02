@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Codex 动作分类 · eFishient</title>
+  <style>
+:root {
+  color-scheme: light;
+  --paper: #f6f4ec;
+  --ink: #22251f;
+  --muted: #555b51;
+  --accent: #963f27;
+  --line: #cccbbf;
+  --sans: "Inter", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  --mono: "Cascadia Code", Consolas, "Microsoft YaHei UI", monospace;
+}
+* { box-sizing: border-box; }
+html { scroll-padding-top: 1.5rem; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 1rem/1.78 var(--sans);
+}
+a { color: var(--accent); text-underline-offset: .2em; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid #176489; outline-offset: 3px; }
+.skip {
+  position: absolute;
+  left: .5rem;
+  top: -9rem;
+  padding: .3rem .8rem;
+  background: white;
+}
+.skip:focus { top: .5rem; }
+.wrap {
+  max-width: 83rem;
+  margin-inline: auto;
+  padding-inline: clamp(1rem, 4vw, 4rem);
+}
+header { border-bottom: 1px solid var(--line); }
+.hero { padding-block: clamp(2rem, 4vw, 3.8rem) 1.6rem; }
+h1, h2, h3, h4 { overflow-wrap: anywhere; line-height: 1.38; }
+h1 {
+  margin: 0 0 1rem;
+  font-size: clamp(2rem, 3.6vw, 3.2rem);
+  font-weight: 730;
+  letter-spacing: -.045em;
+}
+.hero p { max-width: 64em; }
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(10rem, 13rem) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(2rem, 4vw, 4rem);
+  padding-block: 2.1rem 4rem;
+}
+nav {
+  position: sticky;
+  top: 1rem;
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  padding: 4px;
+  margin: -4px;
+}
+nav p { font-size: .85rem; font-weight: 700; margin: 0 0 .65rem; }
+nav ul { list-style: none; padding: 0; margin: 0; }
+nav a {
+  display: block;
+  padding: .28rem .7rem;
+  border-left: 2px solid var(--line);
+  color: var(--muted);
+  text-decoration: none;
+  font-size: .92rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+nav a:hover, nav a:focus-visible { border-color: var(--accent); color: var(--accent); }
+main { min-width: 0; }
+h2 {
+  margin: 2.5rem 0 1rem;
+  border-top: 1px solid var(--line);
+  padding-top: 1.6rem;
+  font-size: clamp(1.45rem, 2.2vw, 2rem);
+  letter-spacing: -.025em;
+}
+main > h2:first-child { margin-top: 0; border: 0; padding-top: 0; }
+h3 { margin: 1.9rem 0 .55rem; font-size: 1.16rem; }
+p, ol, ul { margin-block: .6rem 1rem; overflow-wrap: anywhere; }
+main ol, main ul { padding-left: 1.65em; }
+main li + li { margin-top: .25rem; }
+code {
+  background: #eae8dd;
+  border-radius: 3px;
+  padding: .07em .25em;
+  font: .88em/1.5 var(--mono);
+  overflow-wrap: anywhere;
+}
+pre {
+  max-width: 100%;
+  overflow-x: auto;
+  padding: .85rem 1rem;
+  border-left: 3px solid #a56242;
+  background: #eeece2;
+  tab-size: 4;
+}
+pre code { padding: 0; background: none; overflow-wrap: normal; }
+blockquote {
+  margin: 1rem 0;
+  border-left: 3px solid #a56242;
+  padding: .05rem 1rem;
+  color: var(--muted);
+}
+img { max-width: 100%; height: auto; }
+.table-scroll { overflow-x: auto; margin: 1rem 0 1.6rem; }
+table {
+  width: 100%;
+  min-width: 32rem;
+  border-collapse: collapse;
+  font-size: .91rem;
+  line-height: 1.67;
+}
+.wide table { min-width: 42rem; }
+.hook-table :is(th, td):nth-child(-n+2) { white-space: nowrap; }
+.hook-table td:first-child code { white-space: nowrap; }
+thead { background: #e9e8db; }
+th, td {
+  padding: .63rem .76rem;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+th { font-weight: 680; }
+tbody tr:nth-child(even) { background: #f0eee4; }
+@media (max-width: 52rem) {
+  .layout { display: block; padding-block: 1.4rem 2.4rem; }
+  nav {
+    position: static;
+    max-height: none;
+    margin-bottom: 1.5rem;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 1rem;
+  }
+  nav ul { display: flex; flex-wrap: wrap; column-gap: 1rem; }
+  nav a { padding: .25rem 0; border: 0; text-decoration: underline; }
+}
+@media print {
+  @page { margin: 15mm; }
+  body { background: white; color: black; font-size: 10pt; }
+  .wrap, .layout { display: block; max-width: none; padding: 0; }
+  nav, .skip { display: none; }
+  header { margin-bottom: 5mm; }
+  h1 { font-size: 20pt; }
+  h2 { font-size: 15pt; margin: 6mm 0 2mm; padding-top: 3mm; }
+  h3 { font-size: 12pt; margin: 4mm 0 1mm; }
+  h1, h2, h3, h4 { break-after: avoid-page; }
+  tr { break-inside: avoid-page; }
+  .table-scroll, pre { overflow: visible; }
+  table, .wide table { min-width: 0; font-size: 8.5pt; }
+  th, td { padding: 1.3mm; }
+  thead { display: table-header-group; }
+  pre, pre code { white-space: pre-wrap; overflow-wrap: anywhere; }
+  a { color: inherit; }
+}
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">跳到正文</a>
+  <header>
+    <div class="wrap hero">
+<h1 id="codex-动作分类">Codex 动作分类</h1>
+
+<p>这份记录用于给 eFishient Rust 桌面版增加 Codex 动画。以会话当前的工作状态为一级分类。一个场景可以有多个动画，供不同角色或同一角色轮换使用。每个 Codex 会话分别驱动自己的角色。子 Agent 的事件按 <code>agent_id</code> 归到子角色。</p>
+
+<p>当前两个内置角色包共有 <strong>44 个片段</strong>，走走灯 36 个，铜翼萤火 8 个。以下六类是开发记录的分类。桌面右键菜单仍按动画包自己的 <code>group</code> 显示。表中反引号内是可在清单中搜索的片段 ID，铜翼萤火的菜单也直接显示这些 ID。<a href="../../../assets/packs/walklight/pack.json">走走灯清单</a> · <a href="../../../assets/packs/brasswing.json">铜翼萤火清单</a> · <a href="../../../README.zh-CN.md#efishient-动作图鉴">中文动作图鉴</a></p>
+
+
+    </div>
+  </header>
+  <div class="wrap layout">
+    <nav aria-labelledby="toc-title">
+      <p id="toc-title">目录</p>
+      <ul>
+          <li><a href="#思考与等待">思考与等待</a></li>
+          <li><a href="#普通工作">普通工作</a></li>
+          <li><a href="#工具执行">工具执行</a></li>
+          <li><a href="#等待用户">等待用户</a></li>
+          <li><a href="#收工与退场">收工与退场</a></li>
+          <li><a href="#连接状态">连接状态</a></li>
+          <li><a href="#codex-hook-对照">Codex Hook 对照</a></li>
+          <li><a href="#后续维护">后续维护</a></li>
+      </ul>
+    </nav>
+    <main id="main" tabindex="-1">
+<h2 id="思考与等待">思考与等待</h2>
+
+<p><strong>走走灯 12 个，铜翼萤火 1 个。</strong> 新回合开始、等待模型或单纯等待子 Agent 时，会话无需用户回应。走走灯亮黄灯，将 10 个自动片段打乱顺序，逐个播完。仍在等待就进入下一轮，两轮交界也避免相邻重复。</p>
+
+<div class="table-scroll" role="region" aria-labelledby="思考与等待" tabindex="0">
+<table>
+<thead>
+<tr>
+<th scope="col">场景</th>
+<th scope="col">走走灯</th>
+<th scope="col">铜翼萤火</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>自动思考 · 表情与姿势</td>
+<td>托腮眨眼 <code>blink</code>、抬眼思索 <code>glance</code>、轻点脸颊 <code>tap</code>、揉太阳穴 <code>temple</code>、松肩伸臂 <code>stretch</code></td>
+<td>等待时轻摆 <code>sway</code></td>
+</tr>
+<tr>
+<td>自动思考 · 手部动作</td>
+<td>掌心天平 <code>think_balance</code>、换个角度 <code>think_angle</code>、理顺线头 <code>think_thread</code>、把难题折小 <code>think_fold</code>、双左轮转花 <code>think_dual_revolvers</code></td>
+<td>沿用轻摆</td>
+</tr>
+<tr>
+<td>手动预览</td>
+<td>托腮呼吸 <code>waiting</code>、托腮沉思 <code>legacy_ponder</code>。前者也是基础等待槽的默认片段，两者均不参加上述轮换</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+
+</div>
+<h2 id="普通工作">普通工作</h2>
+
+<p><strong>走走灯 8 个，铜翼萤火 1 个。</strong> 接收器确认会话在工作，但没有识别出专属工具类型时，走走灯亮绿灯行走。行走由实际移动距离推进，走到桌面路线的折返点才切入对应的转身片段。</p>
+
+<div class="table-scroll wide" role="region" aria-labelledby="普通工作" tabindex="0">
+<table>
+<thead>
+<tr>
+<th scope="col">步态</th>
+<th scope="col">走走灯 · 行走</th>
+<th scope="col">走走灯 · 收步转身</th>
+<th scope="col">铜翼萤火</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>自然步</td>
+<td><code>working</code></td>
+<td><code>turn_working</code></td>
+<td>普通工作时悬停 <code>hover</code></td>
+</tr>
+<tr>
+<td>背手巡街</td>
+<td><code>walk_patrol</code></td>
+<td><code>turn_walk_patrol</code></td>
+<td>沿用悬停</td>
+</tr>
+<tr>
+<td>摆臂赶路</td>
+<td><code>walk_brisk</code></td>
+<td><code>turn_walk_brisk</code></td>
+<td>沿用悬停</td>
+</tr>
+<tr>
+<td>抬靴探步</td>
+<td><code>walk_scout</code></td>
+<td><code>turn_walk_scout</code></td>
+<td>沿用悬停</td>
+</tr>
+</tbody>
+</table>
+
+</div>
+<h2 id="工具执行">工具执行</h2>
+
+<p><strong>走走灯 5 个，铜翼萤火 2 个。</strong> 按工具接口识别本地或网络操作。例如 <code>exec_command</code>、<code>apply_patch</code> 属于本地，<code>web.run</code> 属于网络。即使用 shell 执行网络命令，桌面端看到的工具仍然是 shell，也会选本地动作。</p>
+
+<div class="table-scroll" role="region" aria-labelledby="工具执行" tabindex="0">
+<table>
+<thead>
+<tr>
+<th scope="col">场景</th>
+<th scope="col">走走灯</th>
+<th scope="col">铜翼萤火</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>本地执行</td>
+<td>打铁与火星 <code>local_tool</code>、风箱炼铁 <code>bellows_tool</code></td>
+<td>本地操作 <code>mend</code></td>
+</tr>
+<tr>
+<td>网络执行</td>
+<td>发报与回波 <code>network_tool</code></td>
+<td>发送信号 <code>signal</code></td>
+</tr>
+<tr>
+<td>工具结束，回到思考</td>
+<td>打铁与火星 · 收势 <code>settle_local</code>、发报与回波 · 收势 <code>settle_network</code></td>
+<td>当前循环播完后转入等待</td>
+</tr>
+</tbody>
+</table>
+
+</div>
+<p>走走灯执行工具时停在原地。托盘里的「本地工具动作」可以固定打铁、固定风箱或每次随机。同一段连续执行保持当前动作。正常回到思考时先播完当前一轮，打铁和发报各有收势片段，风箱用淡出衔接。<a href="../../../assets/design/walklight-actions/bellows_tool.mp4">风箱动作视频</a></p>
+
+<h2 id="等待用户">等待用户</h2>
+
+<p><strong>走走灯 2 个，铜翼萤火 1 个。</strong> 这里表示需要人回答或批准。审批和提问都能触发提醒。异步问题卡片送达后，如果问题仍待回答，角色会继续提醒。</p>
+
+<div class="table-scroll" role="region" aria-labelledby="等待用户" tabindex="0">
+<table>
+<thead>
+<tr>
+<th scope="col">场景</th>
+<th scope="col">走走灯</th>
+<th scope="col">铜翼萤火</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>提问、权限审批</td>
+<td>举手提醒 <code>attention</code></td>
+<td>闪亮提醒 <code>flare</code></td>
+</tr>
+<tr>
+<td>等待回答，同时另有本地工具在运行</td>
+<td>边打铁，边举手 <code>local_tool_attention</code></td>
+<td>沿用闪亮提醒</td>
+</tr>
+</tbody>
+</table>
+
+</div>
+<p>例如，测试仍在运行，同时 Codex 发起提问，走走灯可以边打铁边举手。如果只有测试命令本身在等批准，就只举手。风箱占用双手，遇到提问时先举手，解决后若工具仍在运行再恢复鼓风。<a href="../../../assets/design/walklight-forge-and-attention.gif">组合动作示例</a></p>
+
+<h2 id="收工与退场">收工与退场</h2>
+
+<p><strong>走走灯 8 个，铜翼萤火 2 个。</strong> 回合结束先收工。走走灯坐稳后，绿灯显示对勾、黄灯显示表情、红灯显示当前会话的剩余秒数。持续停止满 60 秒，从坐姿播放退场。期间恢复活动会取消倒计时。收到已永久删除会话的信号时，仍在屏幕上的角色可以直接退场。</p>
+
+<div class="table-scroll" role="region" aria-labelledby="收工与退场" tabindex="0">
+<table>
+<thead>
+<tr>
+<th scope="col">场景</th>
+<th scope="col">走走灯</th>
+<th scope="col">铜翼萤火</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>本轮完成或中断</td>
+<td>收工坐下 <code>stopped</code></td>
+<td>归巢 <code>nest</code></td>
+</tr>
+<tr>
+<td>灯芯开花 · 从行走、等待或举手退场</td>
+<td>自然步 <code>delete_working</code>、托腮呼吸 <code>delete_waiting</code>、举手提醒 <code>delete_attention</code></td>
+<td>通用退场 <code>scatter</code></td>
+</tr>
+<tr>
+<td>灯芯开花 · 从收工或离线退场</td>
+<td>收工坐下 <code>delete_stopped</code>、熄灯休息 <code>delete_offline</code></td>
+<td>沿用通用退场</td>
+</tr>
+<tr>
+<td>灯芯开花 · 从工具动作退场</td>
+<td>打铁与火星 <code>delete_local</code>、发报与回波 <code>delete_network</code></td>
+<td>沿用通用退场</td>
+</tr>
+</tbody>
+</table>
+
+</div>
+<p>组合动作「边打铁，边举手」复用举手退场。单独鼓风时确认会话已删除，走走灯使用通用的自然步退场。停止超时和确认删除是两种触发条件，可以复用同一份动画素材。</p>
+
+<h2 id="连接状态">连接状态</h2>
+
+<p><strong>走走灯 1 个，铜翼萤火 1 个。</strong> 接收器失联时，当前活动角色进入离线姿势。恢复连接后，角色根据最新会话状态继续显示。已经收工的会话沿用原来的退场计时。</p>
+
+<div class="table-scroll" role="region" aria-labelledby="连接状态" tabindex="0">
+<table>
+<thead>
+<tr>
+<th scope="col">场景</th>
+<th scope="col">走走灯</th>
+<th scope="col">铜翼萤火</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>接收器断连</td>
+<td>熄灯休息 <code>offline</code></td>
+<td>休眠 <code>sleep</code></td>
+</tr>
+</tbody>
+</table>
+
+</div>
+<h2 id="codex-hook-对照">Codex Hook 对照</h2>
+
+<p>按 Codex CLI <code>0.171.0-alpha.13.2</code> 核对，共 <strong>14 种 Hook，默认已接入 10 种，未接入 4 种</strong>。「已接入」指 eFishient 默认注册并处理该事件。两列角色动画分别记录触发后的表现；同一事件的结果取决于该会话还有哪些工具或问题待处理。接收器也会用同一回合的活动记录补充状态。<a href="https://developers.openai.com/codex/hooks/">Codex 官方 Hooks 文档</a> · <a href="../../../python/agent_hooks.py">注册清单</a> · <a href="../../../rust/src/hook_event.rs">Rust 事件映射</a></p>
+<div class="table-scroll wide hook-table" role="region" aria-labelledby="codex-hook-对照" tabindex="0">
+<table>
+<thead>
+<tr>
+<th scope="col">Codex Hook</th>
+<th scope="col">默认接入状态</th>
+<th scope="col">触发时机</th>
+<th scope="col">走走灯 · 关联动画</th>
+<th scope="col">铜翼萤火 · 关联动画</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>SessionStart</code></td>
+<td><strong>未接入</strong></td>
+<td>会话启动、恢复、清空、压缩后重新开始，或从已有会话分叉时</td>
+<td>无</td>
+<td>无</td>
+</tr>
+<tr>
+<td><code>UserPromptSubmit</code></td>
+<td><strong>已接入</strong></td>
+<td>用户提交提示词，开始新回合</td>
+<td><strong>黄灯思考</strong>，从<a href="#思考与等待">10 个自动片段</a>中轮换</td>
+<td><strong>轻摆</strong> <code>sway</code></td>
+</tr>
+<tr>
+<td><code>PreModelRequest</code></td>
+<td><strong>已接入</strong></td>
+<td>每次尝试请求模型之前，包括重试。eFishient 滤过后台压缩请求</td>
+<td><strong>黄灯思考</strong>（<a href="#思考与等待">10 个自动片段</a>）。若工具仍在执行或正在等人，保持对应动作</td>
+<td><strong>轻摆</strong> <code>sway</code>。有在执行的工具或待答问题时保持对应动作</td>
+</tr>
+<tr>
+<td><code>PostModelRequest</code></td>
+<td><strong>未接入</strong></td>
+<td>每次模型请求尝试结束后，报告完成、失败或取消</td>
+<td>无</td>
+<td>无</td>
+</tr>
+<tr>
+<td><code>PreToolUse</code></td>
+<td><strong>已接入</strong></td>
+<td>工具即将执行，按工具名选择动作</td>
+<td>本地执行时<strong>打铁与火星</strong>或<strong>风箱炼铁</strong>，联网时<strong>发报与回波</strong>，未知工具用<a href="#普通工作">四种步态</a>。被动等待用<a href="#思考与等待">黄灯思考</a>，提问用<a href="#等待用户">举手提醒或边打铁，边举手</a></td>
+<td>本地 <strong><code>mend</code></strong>，网络 <strong><code>signal</code></strong>，未知工具 <strong><code>hover</code></strong>，被动等待 <strong><code>sway</code></strong>，提问 <strong><code>flare</code></strong></td>
+</tr>
+<tr>
+<td><code>PermissionRequest</code></td>
+<td><strong>已接入</strong></td>
+<td>工具操作请求权限</td>
+<td><strong>举手提醒</strong>。若另有独立的本地工具仍在打铁，可<strong>边打铁，边举手</strong>。风箱遇到审批时先举手</td>
+<td><strong>闪亮提醒</strong> <code>flare</code></td>
+</tr>
+<tr>
+<td><code>PostToolUse</code></td>
+<td><strong>已接入</strong></td>
+<td>工具返回结果，重新判断该会话仍在执行的工具和待答问题</td>
+<td>正常回到思考时，<strong>打铁与火星 · 收势</strong>或<strong>发报与回波 · 收势</strong>，风箱淡出，接<a href="#思考与等待">黄灯思考</a>。仍有工作或问题时继续相应的<a href="#工具执行">工具动作</a>或<a href="#等待用户">举手动作</a></td>
+<td>回到等待时<strong>轻摆</strong> <code>sway</code>。仍有任务时按类型用 <strong><code>mend</code></strong>、<strong><code>signal</code></strong> 或 <strong><code>hover</code></strong>，仍待回答用 <strong><code>flare</code></strong></td>
+</tr>
+<tr>
+<td><code>PreCompact</code></td>
+<td><strong>未接入</strong></td>
+<td>即将手动或自动压缩上下文时</td>
+<td>无</td>
+<td>无</td>
+</tr>
+<tr>
+<td><code>PostCompact</code></td>
+<td><strong>未接入</strong></td>
+<td>手动或自动压缩上下文完成后</td>
+<td>无</td>
+<td>无</td>
+</tr>
+<tr>
+<td><code>SubagentStart</code></td>
+<td><strong>已接入</strong></td>
+<td>子 Agent 启动</td>
+<td>子角色进入<strong>黄灯思考</strong>，使用同一组<a href="#思考与等待">10 个自动片段</a></td>
+<td>子角色<strong>轻摆</strong> <code>sway</code></td>
+</tr>
+<tr>
+<td><code>SubagentStop</code></td>
+<td><strong>已接入</strong></td>
+<td>子 Agent 准备结束当前工作</td>
+<td>子角色<strong>收工坐下</strong>，持续停止满 60 秒后<strong>灯芯开花 · 收工坐下</strong></td>
+<td>子角色<strong>归巢</strong> <code>nest</code>，持续停止满 60 秒后<strong>消散</strong> <code>scatter</code></td>
+</tr>
+<tr>
+<td><code>Stop</code></td>
+<td><strong>已接入</strong></td>
+<td>主 Agent 准备结束当前回合</td>
+<td><strong>收工坐下</strong>，持续停止满 60 秒后<strong>灯芯开花 · 收工坐下</strong></td>
+<td><strong>归巢</strong> <code>nest</code>，持续停止满 60 秒后<strong>消散</strong> <code>scatter</code></td>
+</tr>
+<tr>
+<td><code>Interrupt</code></td>
+<td><strong>已接入</strong></td>
+<td>用户主动中断主线程上正在运行的回合</td>
+<td><strong>收工坐下</strong>，持续停止满 60 秒后<strong>灯芯开花 · 收工坐下</strong></td>
+<td><strong>归巢</strong> <code>nest</code>，持续停止满 60 秒后<strong>消散</strong> <code>scatter</code></td>
+</tr>
+<tr>
+<td><code>SessionEnd</code></td>
+<td><strong>已接入</strong></td>
+<td>主会话结束，例如归档或删除仍打开的会话，或正常关闭 Codex</td>
+<td><strong>无专属动画</strong>。清理 Hook 状态，保留已有的收工倒计时</td>
+<td><strong>无专属动画</strong>。同样保留已有退场计时</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>例如，<code>PreToolUse</code> 收到 <code>exec_command</code> 时显示本地工具动作，收到 <code>wait_agent</code> 时显示等待动作，收到 <code>request_user_input</code> 或 <code>request_user_input_async</code> 时显示提醒。异步问题卡片返回后，如果还有问题待回答，仍会提醒用户。</p>
+<p>表中的 60 秒从对应角色停止时开始计算。恢复活动会取消倒计时，父子角色分别计时。行走折返、接收器断连和确认永久删除也由桌面端处理。删除确认才触发按当前姿势退场，单独收到 <code>SessionEnd</code> 只清理会话的 Hook 状态。<a href="../../../rust/src/live_session.rs">会话状态与退场</a> · <a href="../../../rust/src/animation.rs">播放与转场</a></p>
+
+<h2 id="后续维护">后续维护</h2>
+
+<p>新增动画时，先确认用户需要区分的场景。同一个本地工具换一种演法，归入「工具执行 → 本地执行」。出现新的交互含义，再补充触发规则。给每个新片段记录 <strong>角色包、片段 ID、所属类别、进入条件、退出或恢复条件、验证方式</strong>。新增随机变体时，同时说明是否参与实时轮换。</p>
+
+<div class="table-scroll" role="region" aria-labelledby="后续维护" tabindex="0">
+<table>
+<thead>
+<tr>
+<th scope="col">日期</th>
+<th scope="col">变更</th>
+<th scope="col">核对依据</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2026-12-02</td>
+<td>建立 Codex 六类动作基线，收录走走灯 36 个和铜翼萤火 8 个片段</td>
+<td>代码基线 <code>5268cf7</code>，对照两个内置包和默认 Hook 注册清单</td>
+</tr>
+</tbody>
+</table>
+
+</div>
+<p>更新此 HTML 和同目录的 <a href="actions.md">Markdown 源文件</a> 时，保持片段清单、Hook 接入状态和记录日期一致。</p>
+    </main>
+  </div>
+</body>
+</html>
