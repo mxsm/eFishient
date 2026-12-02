@@ -25,10 +25,12 @@ pub(super) struct FootProjection {
     across: i32,
     depth: i32,
     offset: [i32; 2],
-    sole: i32,
+    ankle: i32,
+    midstance: i32,
 }
 
 const PRECISION: f64 = 256.0;
+const BOOT_HEIGHT: f64 = 0.10;
 fn fixed(value: f64) -> i32 {
     (value * PRECISION).round() as i32
 }
@@ -83,12 +85,17 @@ impl GroundedWalk {
         };
         let across = 1.0 + (dx.abs().max(0.25) - 1.0) * side;
         let depth = dy * side * scale[0] / scale[1];
-        // The atlas has a small transparent margin below the boots. Pitch the
-        // ground plane about its downhill toe so that a long step cannot clip.
-        let inset = (depth.abs() * length * 0.75 - (h - y - 4.0).max(0.0)).max(0.0);
         let cx = (w - 1.0) / 2.0;
+        // Going uphill, pitch about the middle of the planted steps. The boots
+        // are drawn ahead of the cell centre; lifting both would crush the lead toe.
+        let baseline = if depth < 0.0 {
+            (cx - foot.midstance_x) * depth
+        } else {
+            let clearance = (h - y - 4.0).max(0.0);
+            -(depth * length * 0.75 - clearance).max(0.0)
+        };
         let along = x - cx;
-        let local = [cx + sign * along * across, y + along * depth - inset];
+        let local = [cx + sign * along * across, y + along * depth + baseline];
         let world = [
             route[0] + f64::from(placed.x) * zoom[0] + local[0] * scale[0],
             route[1] + f64::from(placed.y) * zoom[1] + local[1] * scale[1],
@@ -127,11 +134,10 @@ impl GroundedWalk {
             depth: fixed(depth),
             offset: [
                 fixed(sign * correction[0] / scale[0]),
-                fixed(correction[1] / scale[1] - inset),
+                fixed(correction[1] / scale[1] + baseline),
             ],
-            // Apply the complete ground transform to the whole boot, including
-            // the heel and welt. Confine the interpolation to the shin.
-            sole: fixed((y - h * 0.10).max(1.0)),
+            ankle: fixed((y - h * BOOT_HEIGHT).max(1.0)),
+            midstance: fixed(foot.midstance_x - cx),
         }
     }
 }
@@ -143,27 +149,49 @@ impl FootProjection {
         let (w, h) = (source.width as usize, source.height as usize);
         let (across, depth) = (float(self.across), float(self.depth));
         let [ox, oy] = self.offset.map(float);
-        let sole = float(self.sole);
+        let ankle = float(self.ankle);
         // The housing reaches down to the hips. Keep that entire portion
         // pixel-identical, even on a long diagonal through a tall work area.
-        let knee = (sole - h as f64 * 0.08).max(0.0);
+        let knee = (ankle - h as f64 * 0.08).max(0.0);
+        let boot_height = h as f64 * BOOT_HEIGHT;
         let cx = (w as f64 - 1.0) / 2.0;
         let mut bgra = source.bgra.clone();
         // First undo the ground-plane depth displacement, then the foreshortening.
         // A piecewise linear envelope keeps the inverse defined in very tall work areas.
+        let (rise, drop) = if depth < 0.0 {
+            // Leave at least half a shin above the leather and a transparent
+            // margin below the trailing sole.
+            (
+                (ankle - knee) * 0.5,
+                (h as f64 - ankle - boot_height - 3.0).max(0.0),
+            )
+        } else {
+            (h as f64 * 0.20, h as f64 * 0.20)
+        };
+        // In a steep climb the side-view shaft stays more upright than the
+        // ground. Keep the sole on its original path through the weight transfer.
+        let ankle_depth = depth.max(-across * 30.0_f64.to_radians().tan());
+        let ankle_origin = oy + float(self.midstance) * (depth - ankle_depth);
         for x in 0..w {
             let u = x as f64 - cx;
-            let limit = h as f64 * 0.20;
-            let shift = (oy + (u - ox) * depth / across).clamp(-limit, limit);
+            let along = u - ox;
+            let shift = (oy + along * depth / across).clamp(-rise, drop);
+            let ankle_shift = (ankle_origin + along * ankle_depth / across)
+                .clamp(-rise, drop)
+                .clamp(shift - boot_height * 0.5, shift + boot_height * 0.5);
             // A leg can compress while travelling up-screen. Leave two source
             // pixels between ankle and hip instead of folding the scanlines.
-            let band = (sole - knee).max(2.0 - shift).max(1.0);
+            let band = (ankle - knee).max(2.0 - ankle_shift).max(1.0);
+            let ankle_row = knee + band + ankle_shift;
+            let contact_row = knee + band + boot_height + shift;
             for y in knee.ceil() as usize..h {
                 let row = y as f64;
-                let sy = if row >= knee + band + shift {
-                    row - shift
+                let sy = if row < ankle_row {
+                    knee + (row - knee) / (1.0 + ankle_shift / band)
+                } else if ankle_shift != shift && row < contact_row {
+                    knee + band + (row - ankle_row) * boot_height / (contact_row - ankle_row)
                 } else {
-                    knee + (row - knee) / (1.0 + shift / band)
+                    row - shift
                 };
                 let weight = ((sy - knee) / band).clamp(0.0, 1.0);
                 let sx = cx + (u - ox * weight) / (1.0 + (across - 1.0) * weight);
@@ -232,6 +260,7 @@ mod tests {
         ] {
             let foot = GroundFrame {
                 contact,
+                midstance_x: contact[0],
                 size,
                 walk_size: [220, 198],
                 length: 70.0,

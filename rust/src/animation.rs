@@ -161,9 +161,11 @@ impl Playback {
                         (0.0..f64::from(w)).contains(x) && (0.0..f64::from(h)).contains(y)
                     })
             };
-            if !(stride.length > 0.0 && stride.length <= f64::from(width) * 2.0)
-                || count < 2
-                || !count.is_multiple_of(2)
+            let valid_cycle = stride.length > 0.0
+                && stride.length <= f64::from(width) * 2.0
+                && count >= 2
+                && count.is_multiple_of(2);
+            if !valid_cycle
                 || !valid(&gait.clip, &stride.contacts)
                 || !match (&gait.turn, &stride.turn_contacts) {
                     (Some(clip), Some(points)) => valid(clip, points),

@@ -130,6 +130,7 @@ pub struct Frame {
 #[derive(Clone, Copy)]
 pub(crate) struct GroundFrame {
     pub contact: [f64; 2],
+    pub midstance_x: f64,
     pub size: [u32; 2],
     pub walk_size: [u32; 2],
     pub length: f64,
@@ -483,6 +484,14 @@ impl Pack {
         let size = self.specs[self.clips[clip].page].frame_size;
         Some(GroundFrame {
             contact: points[i],
+            midstance_x: if turning {
+                points[i][0]
+            } else {
+                // Each boot supports half the cycle. Centre the ground plane
+                // between their mid-stance contacts in the artist's coordinates.
+                let half = points.len() / 2;
+                (points[half / 2][0] + points[half + half / 2][0]) * 0.5
+            },
             size,
             walk_size: self.specs[self.clips[walk].page].frame_size,
             length: stride.length,

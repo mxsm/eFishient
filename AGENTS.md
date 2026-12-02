@@ -26,6 +26,8 @@ From `rust/`, run `cargo test --locked` for unit tests and default integration t
 
 From `python/`, run `python -m unittest discover -s tests` for receiver and hook changes. Name test modules `test_*.py` and test methods `test_*`.
 
+Preview animation changes at desktop size and in slow motion across loop seams and transitions. For walking changes, check both facings on level, uphill and downhill routes, including turns. Check the boot silhouettes, their overlap and the position of each planted sole.
+
 ## Commits and pull requests
 
 Write every commit message in English, including the subject and any body. This applies to merge and squash commits too. Use a short imperative subject, such as `Add a desktop action gallery`. Feature branches use `mxsm/<short-topic>` and target `main`.

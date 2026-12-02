@@ -182,6 +182,79 @@ fn walking(pack: &Pack, gait: &str) -> Motion {
         .expect("every shipped gait should be reachable from actual session IDs")
 }
 
+fn boot_leather_areas(page: &Page, split_x: usize) -> [u32; 2] {
+    let mut areas = [0; 2];
+    let rows = page
+        .bgra
+        .as_chunks::<4>()
+        .0
+        .chunks_exact(page.width as usize);
+    for row in rows.skip(page.height as usize * 3 / 4) {
+        for (x, &[b, g, r, a]) in row.iter().enumerate() {
+            if a > 180 && r > 180 && g > 115 && b < 115 {
+                areas[usize::from(x >= split_x)] += 1;
+            }
+        }
+    }
+    areas
+}
+
+#[test]
+fn uphill_scout_keeps_both_boots_visible_at_weight_transfers() {
+    let manifest =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/packs/walklight/pack.json");
+    let pack = Pack::load(&manifest).unwrap();
+    // At both weight transfers the scout's boots are side by side around x=123.
+    // Measure them separately so the near shoe cannot conceal a missing far toe.
+    let transfers = [0, 29, 30, 59];
+    for span in [[1652.0, 866.0], [812.0, 1706.0]] {
+        for right in [false, true] {
+            let mut motion = walking(&pack, "walk_scout");
+            motion.set_walk_span(span);
+            motion.set_position(if right { 0.45 } else { 1.0 }, 1.0);
+            motion.advance(0.01, |m| desktop_clock(&pack, m));
+            motion.set_position(0.45, 0.5);
+            assert_eq!(motion.facing_right(), right);
+            let mut ground = GroundedWalk::default();
+            let mut seen = Vec::new();
+            for _ in 0..1200 {
+                let (clip, phase) = pack.presentation(&motion).unwrap();
+                let foot = pack.ground_frame(&motion, clip, phase).unwrap();
+                let [w, h] = foot.size;
+                let place = Placement::new([0, 0, w, h]);
+                let scale = [
+                    f64::from(place.w) / f64::from(w),
+                    f64::from(place.h) / f64::from(h),
+                ];
+                let (x, y) = motion.position();
+                let world = [(x * span[0]).round(), (y * span[1]).round()];
+                let pose = ground.project(foot, &motion, world, scale);
+                let tick = (phase * 60.0) as usize;
+                if transfers.get(seen.len()) == Some(&tick) {
+                    let source = pack.pixels(pack.clip_frame(clip, phase).unwrap());
+                    let across = super::float(pose.across);
+                    let center = (f64::from(w) - 1.0) * 0.5;
+                    let split = center + (123.0 - center) * across + super::float(pose.offset[0]);
+                    let painted = boot_leather_areas(&pose.paint(&source), split.round() as usize);
+                    for (visible, raw) in painted.into_iter().zip(boot_leather_areas(&source, 123))
+                    {
+                        assert!(
+                            raw > 300 && f64::from(visible) >= 0.80 * across * f64::from(raw),
+                            "{clip} frame {tick}, span {span:?}, right={right}: {visible} visible leather pixels from {raw}"
+                        );
+                    }
+                    seen.push(tick);
+                    if seen == transfers {
+                        break;
+                    }
+                }
+                motion.advance(1.0 / 120.0, |m| desktop_clock(&pack, m));
+            }
+            assert_eq!(seen, transfers);
+        }
+    }
+}
+
 // Positive and negative controls use the real sole, with displacements applied by
 // the image library independently of the walk renderer and of the registration.
 fn check_known_shifts(reference: &Exposure) {
