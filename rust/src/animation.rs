@@ -38,6 +38,47 @@ struct Gait {
     entry: f64,
     #[serde(default, deserialize_with = "present_value")]
     stride: Option<Stride>,
+    /// Source pixels traveled during one complete wheel animation cycle.
+    #[serde(default, rename = "rollDistance", deserialize_with = "present_value")]
+    roll_distance: Option<f64>,
+}
+
+impl Gait {
+    /// Sample the same authored edge turn in ordinary work and a pinned riding preview.
+    fn pose(&self, motion: &Motion) -> (&str, f64) {
+        let distance_driven = self.stride.is_some() || self.roll_distance.is_some();
+        let phase = if distance_driven {
+            motion.stride_phase()
+        } else {
+            motion.phase()
+        };
+        let Some(turn) = &self.turn else {
+            return (&self.clip, phase);
+        };
+        if self.roll_distance.is_some()
+            && let Some(turning) = motion.ride_turn_phase()
+        {
+            return if turning > 0.0 {
+                (turn, turning)
+            } else {
+                (
+                    &self.clip,
+                    motion.grounded_approach(self.entry).unwrap_or(phase),
+                )
+            };
+        }
+        let speed = motion.horizontal_speed_fraction();
+        if speed < 0.14 {
+            return (turn, smooth(1.0 - speed / 0.14));
+        }
+        if distance_driven && let Some(approach) = motion.grounded_approach(self.entry) {
+            return (&self.clip, approach);
+        }
+        let blend = smooth((0.22 - speed) / 0.08);
+        let error = self.entry - phase;
+        let approach = (phase + (error - error.round()) * blend).rem_euclid(1.0);
+        (&self.clip, approach)
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -215,8 +256,16 @@ impl Playback {
         dimensions: impl Fn(&str) -> (usize, [u32; 2]),
     ) -> Result<(), String> {
         for gait in &self.gaits {
-            let Some(stride) = &gait.stride else { continue };
             let (count, [width, _]) = dimensions(&gait.clip);
+            if let Some(distance) = gait.roll_distance
+                && (gait.stride.is_some()
+                    || count < 2
+                    || distance <= 0.0
+                    || distance > 2.0 * f64::from(width))
+            {
+                return Err(format!("步态 {} 的车轮滚动距离无效", gait.clip));
+            }
+            let Some(stride) = &gait.stride else { continue };
             let valid = |clip: &str, points: &[[f64; 2]]| {
                 let (n, [w, h]) = dimensions(clip);
                 points.len() == n
@@ -243,9 +292,6 @@ impl Playback {
     }
 
     pub fn stride(&self, motion: &Motion) -> Option<(&str, Option<&str>, f64, &Stride)> {
-        if motion.slot() != "working" {
-            return None;
-        }
         let gait = self.gait(motion)?;
         Some((
             &gait.clip,
@@ -253,6 +299,36 @@ impl Playback {
             gait.entry,
             gait.stride.as_ref()?,
         ))
+    }
+
+    pub fn cycle_distance(&self, motion: &Motion) -> Option<(&str, f64)> {
+        let gait = self.gait(motion)?;
+        let distance = gait
+            .roll_distance
+            .or_else(|| gait.stride.as_ref().map(|s| s.length))?;
+        Some((&gait.clip, distance))
+    }
+
+    pub fn rolling(&self, motion: &Motion) -> bool {
+        self.gait(motion).is_some_and(|g| g.roll_distance.is_some())
+    }
+
+    pub fn rolling_turn(&self, clip: &str) -> bool {
+        self.gaits
+            .iter()
+            .any(|g| g.roll_distance.is_some() && g.turn.as_deref() == Some(clip))
+    }
+
+    pub fn roll_distance(&self, clip: &str) -> Option<f64> {
+        self.gaits.iter().find(|g| g.clip == clip)?.roll_distance
+    }
+
+    pub fn rolling_pose(&self, clip: &str, motion: &Motion) -> Option<(&str, f64)> {
+        let gait = self
+            .gaits
+            .iter()
+            .find(|g| g.clip == clip && g.roll_distance.is_some())?;
+        Some(gait.pose(motion))
     }
 
     pub fn validate(&self, exists: impl Fn(&str) -> bool) -> Result<(), String> {
@@ -366,12 +442,34 @@ impl Playback {
     }
 
     fn gait(&self, motion: &Motion) -> Option<&Gait> {
-        if self.gaits.is_empty() {
+        if motion.slot() != "working" || self.gaits.is_empty() {
             return None;
         }
         let (seed, bout) = motion.walk_seed_and_bout();
+        let initial = &self.gaits[performance_index(seed, bout, self.gaits.len())];
+        let leg = motion.work_leg();
+        if leg == 0 {
+            return Some(initial);
+        }
+        let rolling_count = self
+            .gaits
+            .iter()
+            .filter(|g| g.roll_distance.is_some())
+            .count();
+        if rolling_count == 0 || rolling_count == self.gaits.len() {
+            return Some(initial);
+        }
+        let rolling = initial.roll_distance.is_some() ^ (leg % 2 == 1);
+        let count = if rolling {
+            rolling_count
+        } else {
+            self.gaits.len() - rolling_count
+        };
+        let choice = performance_index(seed, bout.wrapping_add(leg / 2), count);
         self.gaits
-            .get(performance_index(seed, bout, self.gaits.len()))
+            .iter()
+            .filter(|g| g.roll_distance.is_some() == rolling)
+            .nth(choice)
     }
 
     /// Choose the underlying clock before advancing. Turn keyframes layer on top of
@@ -391,32 +489,7 @@ impl Playback {
         duration: impl Fn(&str) -> Option<f64>,
     ) -> Option<(&str, f64)> {
         match motion.slot() {
-            "working" => {
-                let gait = self.gait(motion)?;
-                let phase = if gait.stride.is_some() {
-                    motion.stride_phase()
-                } else {
-                    motion.phase()
-                };
-                let Some(turn) = &gait.turn else {
-                    return Some((&gait.clip, phase));
-                };
-                // Two short bands around the edge. Match the foot contact before
-                // entering the nine-key pivot, then reverse it on the way out.
-                let speed = motion.horizontal_speed_fraction();
-                if speed < 0.14 {
-                    return Some((turn, smooth(1.0 - speed / 0.14)));
-                }
-                if gait.stride.is_some()
-                    && let Some(approach) = motion.grounded_approach(gait.entry)
-                {
-                    return Some((&gait.clip, approach));
-                }
-                let blend = smooth((0.22 - speed) / 0.08);
-                let error = gait.entry - phase;
-                let approach = (phase + (error - error.round()) * blend).rem_euclid(1.0);
-                Some((&gait.clip, approach))
-            }
+            "working" => self.gait(motion).map(|gait| gait.pose(motion)),
             "waiting" => {
                 let age = motion.slot_seconds();
                 let settle_time = if let Some(clip) = self.outgoing_settle(motion)
@@ -600,7 +673,7 @@ mod tests {
     }
 
     #[test]
-    fn original_pack_shuffles_every_thought_during_a_wait_and_uses_all_four_turns() {
+    fn original_pack_shuffles_every_thought_during_a_wait_and_uses_each_gaits_turn() {
         let manifest: serde_json::Value =
             serde_json::from_str(include_str!("../../assets/packs/walklight/pack.json")).unwrap();
         let p: Playback = serde_json::from_value(manifest["playback"].clone()).unwrap();
@@ -626,7 +699,7 @@ mod tests {
         );
         let mut turns = HashSet::new();
         let mut m = Motion::for_session("walklight-animation-tour");
-        for _ in 0..4 {
+        for _ in 0..p.gaits.len() {
             m.apply(&Action::Working);
             m.set_position(1.0, 0.4);
             turns.insert(p.select(&m, |_| None).unwrap().0);
@@ -664,9 +737,54 @@ mod tests {
                 "turn_working",
                 "turn_walk_patrol",
                 "turn_walk_brisk",
-                "turn_walk_scout"
+                "turn_walk_scout",
+                "turn_ride_tomahawk",
             ])
         );
+    }
+
+    #[test]
+    fn continuous_work_changes_between_riding_and_walking_after_clear_stretches() {
+        let manifest: serde_json::Value =
+            serde_json::from_str(include_str!("../../assets/packs/walklight/pack.json")).unwrap();
+        let pack: Playback = serde_json::from_value(manifest["playback"].clone()).unwrap();
+        let mut motion = Motion::for_session("walklight-tomahawk-cruise");
+        motion.set_walk_span([1280.0, 640.0]);
+        motion.apply(&Action::Working);
+        assert!(pack.rolling(&motion));
+        let mut rolling = true;
+        let mut rounded_edge = false;
+        let mut changes = 0;
+        let mut walks = HashSet::new();
+        let mut last_change = 0.0;
+        for _ in 0..18_000 {
+            let right = motion.facing_right();
+            motion.advance(1.0 / 60.0, |m| {
+                let mut clock = crate::motion::ClipClock::from((1.0, true));
+                clock.stride = pack.cycle_distance(m).map(|(_, length)| length);
+                clock.rolling = pack.rolling(m);
+                clock
+            });
+            rounded_edge |= right != motion.facing_right();
+            let next = pack.rolling(&motion);
+            if rolling != next {
+                assert!(motion.slot_seconds() - last_change >= 11.99);
+                assert!((0.12..=0.88).contains(&motion.position().0));
+                if rolling {
+                    assert!(rounded_edge);
+                    walks.insert(pack.timing_clip(&motion).unwrap());
+                }
+                last_change = motion.slot_seconds();
+                changes += 1;
+                rolling = next;
+                rounded_edge = false;
+            }
+        }
+        assert!(changes >= 4 && walks.len() >= 2);
+        motion.apply(&Action::Wait);
+        assert!(!pack.rolling(&motion));
+        motion.apply(&Action::Working);
+        assert_eq!(motion.work_leg(), 0);
     }
 
     #[test]

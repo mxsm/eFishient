@@ -136,6 +136,12 @@ try {
             departure: playback.departures["tool.local"] },
         { clip: "bellows_tool" },
     ];
+    const [ride, bank] = JSON.parse(execFileSync("python",
+        ["-B", path.join(project, "concepts/source/tomahawk.py"), temp], { encoding: "utf8" }));
+    result.push(ride, bank);
+    add(ride.name, "战斧巡航", "working", ride.frames.length, ride.fps, true);
+    add(bank.name, "战斧巡航 · 压弯折返", "working", bank.frames.length, bank.fps, false, "turn");
+    playback.gaits.push({ clip: ride.name, turn: bank.name, entry: 0, rollDistance: 141 });
     const pages = [], clips = {};
     let decodedBytes = 0;
     for (const [i, take] of takes.entries()) {
@@ -147,7 +153,7 @@ try {
         decodedBytes += size;
         pages.push({ atlas, frameSize, columns });
         const gait = playback.gaits.find(g => g.clip === name);
-        if (gait) {
+        if (gait && !gait.rollDistance) {
             const source = specs[name];
             const [x, y, scale] = result[i].registration;
             const rounded = value => Number(value.toFixed(4));

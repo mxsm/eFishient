@@ -132,10 +132,8 @@ fn stopped_view_shows_the_session_clock_then_blooms_once() {
     );
 
     let mut preview = |avatar: &mut Avatar, seconds| {
-        let clip = Preview {
-            clip: "stopped".into(),
-            seconds,
-        };
+        let mut clip = Preview::new(&packs[0], "stopped");
+        clip.seconds = seconds;
         paint(
             avatar,
             &mut motion,

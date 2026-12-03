@@ -1,0 +1,6 @@
+{
+  "session": "native-cruise-preview",
+  "title": "Cruise preview",
+  "duration_ms": 120000,
+  "events": [{ "at_ms": 0, "event": "wait" }]
+}

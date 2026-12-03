@@ -35,11 +35,11 @@ Copy-Item -LiteralPath $exe -Destination (Join-Path $output 'eFishient.exe')
 Copy-Item -LiteralPath $hookExe -Destination (Join-Path $output 'eFishient-Hook.exe')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'README.md') -Destination $output
 Copy-Item -LiteralPath $packCatalog -Destination (Join-Path $packOutput 'catalog.txt')
-foreach ($scenario in 'showcase.json','demo.json') {
+foreach ($scenario in 'showcase.json','demo.json','tomahawk.json') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "scenarios\$scenario") -Destination $output
 }
 
-$releaseFiles = @('eFishient.exe', 'eFishient-Hook.exe', 'README.md', 'showcase.json', 'demo.json', 'packs/catalog.txt')
+$releaseFiles = @('eFishient.exe', 'eFishient-Hook.exe', 'README.md', 'showcase.json', 'demo.json', 'tomahawk.json', 'packs/catalog.txt')
 foreach ($manifestName in (Get-Content -LiteralPath (Join-Path $packOutput 'catalog.txt'))) {
     if (-not $manifestName.Trim()) { continue }
     $json = Join-Path $packSource $manifestName

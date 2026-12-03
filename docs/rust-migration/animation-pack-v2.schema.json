@@ -304,6 +304,11 @@
           "minimum": 0,
           "maximum": 1
         },
+        "rollDistance": {
+          "description": "车轮画面完成一轮时经过的距离，单位为图格像素，最大为图格宽度的两倍。",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
         "stride": {
           "type": "object",
           "required": ["length", "contacts"],
@@ -329,7 +334,8 @@
           "if": { "required": ["turn"] },
           "then": { "properties": { "stride": { "required": ["turnContacts"] } } },
           "else": { "properties": { "stride": { "not": { "required": ["turnContacts"] } } } }
-        }
+        },
+        { "not": { "required": ["rollDistance", "stride"] } }
       ]
     },
     "playback": {

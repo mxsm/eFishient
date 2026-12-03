@@ -175,7 +175,7 @@ tbody tr:nth-child(even) { background: #f0eee4; }
 
 <p>这份记录用于给 eFishient Rust 桌面版增加 Codex 动画。以会话当前的工作状态为一级分类。一个场景可以有多个动画，供不同角色或同一角色轮换使用。每个 Codex 会话分别驱动自己的角色。子 Agent 的事件按 <code>agent_id</code> 归到子角色。</p>
 
-<p>当前两个内置角色包共有 <strong>44 个片段</strong>，走走灯 36 个，铜翼萤火 8 个。以下六类是开发记录的分类。桌面右键菜单仍按动画包自己的 <code>group</code> 显示。表中反引号内是可在清单中搜索的片段 ID，铜翼萤火的菜单也直接显示这些 ID。<a href="../../../assets/packs/walklight/pack.json">走走灯清单</a> · <a href="../../../assets/packs/brasswing.json">铜翼萤火清单</a> · <a href="../../../README.zh-CN.md#efishient-动作图鉴">中文动作图鉴</a></p>
+<p>当前两个内置角色包共有 <strong>46 个片段</strong>，走走灯 38 个，铜翼萤火 8 个。以下六类是开发记录的分类。桌面右键菜单仍按动画包自己的 <code>group</code> 显示。表中反引号内是可在清单中搜索的片段 ID，铜翼萤火的菜单也直接显示这些 ID。<a href="../../../assets/packs/walklight/pack.json">走走灯清单</a> · <a href="../../../assets/packs/brasswing.json">铜翼萤火清单</a> · <a href="../../../README.zh-CN.md#efishient-动作图鉴">中文动作图鉴</a></p>
 
 
     </div>
@@ -230,7 +230,7 @@ tbody tr:nth-child(even) { background: #f0eee4; }
 </div>
 <h2 id="普通工作">普通工作</h2>
 
-<p><strong>走走灯 8 个，铜翼萤火 1 个。</strong> 接收器确认会话在工作，但没有识别出专属工具类型时，走走灯亮绿灯行走。行走由实际移动距离推进，走到桌面路线的折返点才切入对应的转身片段。</p>
+<p><strong>走走灯 10 个，铜翼萤火 1 个。</strong> 普通工作期间，走走灯亮绿灯，按随机时长在步行和战斧骑行之间切换。步行有四种步态。骑行路线包含水平、斜向和坡道，车轮按实际行程滚动，在工作区边缘压弯折返。一段骑行至少完成一次折返，回到开阔处才换回步行。</p>
 
 <div class="table-scroll wide" role="region" aria-labelledby="普通工作" tabindex="0">
 <table>
@@ -265,6 +265,12 @@ tbody tr:nth-child(even) { background: #f0eee4; }
 <td>抬靴探步</td>
 <td><code>walk_scout</code></td>
 <td><code>turn_walk_scout</code></td>
+<td>沿用悬停</td>
+</tr>
+<tr>
+<td>战斧巡航</td>
+<td><code>ride_tomahawk</code></td>
+<td><code>turn_ride_tomahawk</code></td>
 <td>沿用悬停</td>
 </tr>
 </tbody>
@@ -446,7 +452,7 @@ tbody tr:nth-child(even) { background: #f0eee4; }
 <td><code>PreToolUse</code></td>
 <td><strong>已接入</strong></td>
 <td>工具即将执行，按工具名选择动作</td>
-<td>本地执行时<strong>打铁与火星</strong>或<strong>风箱炼铁</strong>，联网时<strong>发报与回波</strong>，未知工具用<a href="#普通工作">四种步态</a>。被动等待用<a href="#思考与等待">黄灯思考</a>，提问用<a href="#等待用户">举手提醒或边打铁，边举手</a></td>
+<td>本地执行时<strong>打铁与火星</strong>或<strong>风箱炼铁</strong>，联网时<strong>发报与回波</strong>，未知工具用<a href="#普通工作">五种移动动作</a>。被动等待用<a href="#思考与等待">黄灯思考</a>，提问用<a href="#等待用户">举手提醒或边打铁，边举手</a></td>
 <td>本地 <strong><code>mend</code></strong>，网络 <strong><code>signal</code></strong>，未知工具 <strong><code>hover</code></strong>，被动等待 <strong><code>sway</code></strong>，提问 <strong><code>flare</code></strong></td>
 </tr>
 <tr>

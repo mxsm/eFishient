@@ -29,6 +29,8 @@ struct TraceState {
     tool_kind: String,
     pack: usize,
     shown: bool,
+    preview: bool,
+    ride_position: Option<[i32; 2]>,
     stopped_remaining: Option<u64>,
 }
 
@@ -335,10 +337,7 @@ fn run_live_inner(
                     if row.is_some_and(|r| r.state != "attention" && !r.departing())
                         && let Some(clip) = packs[selected].clip_names().nth(i - CLIP_FIRST)
                     {
-                        walker.preview = Some(Preview {
-                            clip: clip.into(),
-                            seconds: 0.0,
-                        });
+                        walker.preview = Some(Preview::new(&packs[selected], clip));
                     }
                 }
                 i if i >= PACK_FIRST
@@ -413,10 +412,16 @@ fn run_live_inner(
             if row.state == "attention" || row.departing() {
                 walker.preview = None;
             }
-            if let Some(p) = &mut walker.preview {
-                p.seconds += dt;
-            }
             let selected = skins.get(id).copied().unwrap_or(0);
+            if let Some(p) = &mut walker.preview {
+                p.advance(
+                    &mut row.motion,
+                    &packs[selected],
+                    dt,
+                    walk_span(bounds),
+                    walker.drag.is_some(),
+                );
+            }
             let avatar::Presented {
                 at,
                 visual,
@@ -444,16 +449,23 @@ fn run_live_inner(
                     tool_kind: row.tool_kind.clone(),
                     pack: selected,
                     shown: walker.avatar.shown,
+                    preview: walker.preview.is_some(),
+                    ride_position: walker
+                        .preview
+                        .as_ref()
+                        .and_then(|p| p.ride.as_ref())
+                        .map(|_| [at.x, at.y]),
                     stopped_remaining,
                 };
                 if walker.last_trace.as_ref() != Some(&key) {
+                    let (x, y) = row.motion.position();
                     record(
                         &mut trace,
                         json!({"mode":"live","event":"session","ms":(now-started).as_millis(),
                        "session":id,"turn":row.turn,"title":row.title,"state":row.state,"slot":row.motion.slot(),"phase":row.motion.phase(),
-                       "tool_kind":row.tool_kind,"observation":row.observation,"pack":packs[selected].id,"clip":clip,
+                       "tool_kind":row.tool_kind,"observation":row.observation,"pack":packs[selected].id,"clip":clip,"clip_phase":visual.map(|v|v.1),
                        "preview":walker.preview.is_some(),"visible":walker.avatar.shown,"stopped_remaining":stopped_remaining,
-                       "screen_x":at.x,"screen_y":at.y,"right":row.motion.facing_right(),"hwnd":walker.avatar.hwnd().0 as usize,
+                       "x":x,"y":y,"screen_x":at.x,"screen_y":at.y,"right":row.motion.facing_right(),"hwnd":walker.avatar.hwnd().0 as usize,
                        "renderer":walker.avatar.renderer()}),
                     )?;
                     walker.last_trace = Some(key);

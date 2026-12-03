@@ -1,4 +1,4 @@
-use super::stride::{FootProjection, GroundedWalk};
+use super::stride::{GroundedWalk, Projection};
 use super::*;
 use crate::pack::Frame;
 pub(super) struct Platform {
@@ -49,7 +49,8 @@ pub(super) struct Avatar {
     drawing: Option<(usize, Frame, bool, u8, u8, Option<Frame>)>,
     ground: GroundedWalk,
     ground_area: Option<(usize, [i32; 4])>,
-    last_projection: Option<FootProjection>,
+    last_projection: Option<Projection>,
+    last_riding: bool,
     last_countdown: Option<([u32; 4], u64)>,
     last_body: Option<(usize, Frame, bool)>,
     last_location: Option<(i32, i32)>,
@@ -63,6 +64,7 @@ enum Transition {
     Departure,
     Plant,
     ToolChange,
+    RideChange,
     Seat,
     Rise,
 }
@@ -149,6 +151,7 @@ impl Avatar {
             ground: GroundedWalk::default(),
             ground_area: None,
             last_projection: None,
+            last_riding: false,
             last_countdown: None,
             shown: false,
             drawing: None,
@@ -178,6 +181,7 @@ impl Avatar {
         self.ground.reset();
         self.ground_area = None;
         self.last_projection = None;
+        self.last_riding = false;
         self.last_countdown = None;
         self.drawing = None;
         self.last_body = None;
@@ -237,9 +241,13 @@ impl Avatar {
         let current = &packs[selected];
         current.sync_local_preference(motion);
         let preview_age = preview.and_then(|p| p.seated_elapsed(current));
+        let preview_turn = preview.and_then(|p| p.rolling_turn(current));
+        let preview_ride = preview.and_then(|p| p.ride.as_deref());
         let preview_departing = preview_age.is_some_and(|s| s >= crate::motion::STOPPED_TIMEOUT);
         let mut visual = match preview {
+            Some(p) if let Some(ride) = preview_ride => current.rolling_pose(&p.clip, ride),
             Some(p) if let Some(age) = preview_age => current.stopped_preview(&p.clip, age),
+            Some(p) if let Some((phase, _)) = preview_turn => Some((p.clip.as_str(), phase)),
             Some(p) => Some((p.clip.as_str(), p.phase(current))),
             None => current.presentation(motion),
         };
@@ -269,10 +277,11 @@ impl Avatar {
         let ground_frame = visual
             .filter(|_| preview.is_none() && drag.is_none())
             .and_then(|(clip, phase)| current.ground_frame(motion, clip, phase));
+        let riding = preview_ride.is_some() || (preview.is_none() && current.rolling(motion));
         let projection = if let Some(foot) = ground_frame {
             let [w, h] = foot.size;
             let placed = Placement::new([0, 0, w, h]);
-            Some(self.ground.project(
+            Some(Projection::Feet(self.ground.project(
                 foot,
                 motion,
                 [f64::from(at.x), f64::from(at.y)],
@@ -280,10 +289,14 @@ impl Avatar {
                     f64::from(placed.w) / f64::from(w),
                     f64::from(placed.h) / f64::from(h),
                 ],
-            ))
+            )))
         } else {
             self.ground.reset();
-            None
+            if riding && drag.is_none() {
+                Projection::wheels(preview_ride.unwrap_or(motion))
+            } else {
+                None
+            }
         };
         let departing = (preview.is_none() && motion.departing()) || preview_departing;
         // Catch a moving foot on the very first planted tool pose. The route
@@ -292,6 +305,13 @@ impl Avatar {
         const SEAT_SECONDS: f64 = 0.14;
         let transition = if departing {
             Some(Transition::Departure)
+        } else if preview.is_none()
+            && !reduce
+            && self.last_body.is_some()
+            && motion.locomotion_age() < SEAT_SECONDS
+            && (self.last_riding != riding || self.transition == Some(Transition::RideChange))
+        {
+            Some(Transition::RideChange)
         } else if preview.is_none()
             && !reduce
             && motion.slot_seconds() < SEAT_SECONDS
@@ -392,7 +412,8 @@ impl Avatar {
                             && current.front_facing_departure(clip, Some(motion.previous_slot()))
                     }
                 });
-            let right = seated || motion.facing_right();
+            let right =
+                seated || preview_turn.map_or_else(|| motion.facing_right(), |(_, right)| right);
             let forge_transition = if preview.is_none() && !reduce {
                 current.forge_transition(motion)
             } else {
@@ -404,10 +425,20 @@ impl Avatar {
                 (motion.slot_seconds() / PLANT_SECONDS).clamp(0.0, 1.0)
             } else if matches!(
                 transition,
-                Some(Transition::Seat | Transition::Rise | Transition::ToolChange)
+                Some(
+                    Transition::Seat
+                        | Transition::Rise
+                        | Transition::ToolChange
+                        | Transition::RideChange
+                )
             ) && self.captured_pose.is_some()
             {
-                let t = (motion.slot_seconds() / SEAT_SECONDS).clamp(0.0, 1.0);
+                let age = if transition == Some(Transition::RideChange) {
+                    motion.locomotion_age()
+                } else {
+                    motion.slot_seconds()
+                };
+                let t = (age / SEAT_SECONDS).clamp(0.0, 1.0);
                 t * t * (3.0 - 2.0 * t)
             } else {
                 forge_transition.map_or(1.0, |(_, progress)| progress)
@@ -528,6 +559,7 @@ impl Avatar {
             }
             self.drawing = Some(key);
             self.last_projection = projection;
+            self.last_riding = riding;
             self.last_countdown = countdown;
             self.last_body = Some((selected, frame, right));
             self.last_location = Some((at.x, at.y));

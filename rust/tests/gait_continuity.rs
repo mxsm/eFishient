@@ -62,11 +62,11 @@ fn silhouette(image: &RgbaImage, sheet: &Sheet, cell: u32) -> Silhouette {
 }
 
 #[test]
-fn all_four_walk_cycles_keep_their_scale_and_center_at_every_boundary() {
+fn all_five_working_cycles_keep_their_scale_and_center_at_every_boundary() {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/packs/walklight");
     let catalog: Catalog =
         serde_json::from_slice(&fs::read(directory.join("pack.json")).unwrap()).unwrap();
-    assert_eq!(catalog.playback.gaits.len(), 4);
+    assert_eq!(catalog.playback.gaits.len(), 5);
     for gait in &catalog.playback.gaits {
         let clip = &catalog.clips[&gait.clip];
         assert_eq!(clip.frames.len(), 60, "{}", gait.clip);

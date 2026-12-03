@@ -16,11 +16,11 @@
 
 ## 看动作
 
-**右键角色 → 预览动作**，选一组再点动作名，即可在原地重播指定片段。组合动作在「工具 → 边打铁，边举手」。实时模式选「跟随 Codex 会话」恢复，离线模式选「跟随自动展演」。完整包共有 36 个片段。
+**右键角色 → 预览动作**，选一组再点动作名。「步态与折返 → 战斧巡航」会让摩托从当前位置向前骑，到桌面工作区边缘压弯，再往回骑。单选「战斧巡航 · 压弯折返」可以在原地看清转向动作。组合动作在「工具 → 边打铁，边举手」。实时模式选「跟随 Codex 会话」恢复，离线模式选「跟随自动展演」。完整包共有 38 个片段。
 
 | 分组 | 收录的动作 |
 | --- | --- |
-| 步态与折返 | 自然步、背手巡街、摆臂赶路、抬靴探步，各带一段配套收步转身 |
+| 步态与折返 | 持续工作时，走走灯会轮换步行与骑行，每段时长随机。摩托可水平、斜向前进和上下坡，在工作区边缘压弯折返。 |
 | 思考 | 每次进入思考都重新打乱十种动作，按各自时长依次播放。持续思考时，每轮十种各播一次，下一轮首个动作与上一轮末尾不同。「双左轮转花」以 48 FPS 播放 192 帧，时长四秒。菜单还可预览托腮呼吸和旧版托腮沉思。 |
 | 工具 | 角色停在原地打铁、拉风箱或收发信号，保持停下时的朝向，直到工具动作收尾。恢复行走时从当前位置继续。 |
 | 状态与退场 | 举手提醒、收工坐下、熄灯休息；按离开前的动作选择七种灯芯开花 |
@@ -36,7 +36,7 @@
 3. 给新角色一个独立的 `id` 和 `name`。右键角色 → **载入动画包…**，选新 JSON 后立即切换。重新导入相同 ID 会更新这一套；导入失败会保留当前动画。程序只读取本地素材。
 4. 要在下次启动时也能选择新包，把完整包文件夹放进便携版的 `packs`，在 `packs/catalog.txt` 末尾加一行清单的相对路径，例如 `my-character/pack.json`。第一行指定启动外观。
 
-v2 包可为每项 `playback.gaits[]` 添加 `stride`，让桌面漫游按实际位移选帧。角色经过屏幕中部时，水平行走的参考速度由步幅和片段时长决定，接近边缘时脚步随角色一起放慢。动作预览和省略 `stride` 的包仍按片段的 `fps` 播放。
+v2 包可为每项 `playback.gaits[]` 添加 `stride`，让桌面漫游按实际位移选帧。角色经过屏幕中部时，水平行走的参考速度由步幅和片段时长决定，接近边缘时脚步随角色一起放慢。车轮动画可使用 `rollDistance`，填写一轮滚动对应的图格像素距离，取值大于零且不超过图格宽度的两倍。`stride` 与 `rollDistance` 只能选用其中一项。两项都省略时按片段的 `fps` 播放。
 
 - `length` 是同一只靴子连续两次落地之间的行进距离，单位为原图格像素。取值须大于零，且不超过图格宽度的两倍。
 - `contacts` 按片段播放顺序逐帧记录承重靴的 `[x, y]`。坐标须落在朝右的图格中，原点位于左上角。循环至少有两帧，帧数为偶数，前半轮记录近脚，后半轮记录远脚。
@@ -54,10 +54,11 @@ v2 包可通过 `playback.localTools` 提供本地工具动作。每项用 `clip
 
 ## 自定义事件录像
 
-便携版里的 `showcase.json` 是默认完整展演的可编辑副本。`demo.json` 保留上一版 25 秒的换装验收录像。复制后修改 `session`、`title` 和按毫秒排序的 `events`，通过参数选择。两条录像都使用模拟事件。
+便携版里的 `showcase.json` 是默认完整展演的可编辑副本。`demo.json` 保留上一版 25 秒的换装验收录像。`tomahawk.json` 让角色骑战斧漫游、压弯折返并收工。三条录像都使用模拟事件。
 
 ```powershell
 .\eFishient.exe --scenario .\demo.json
+.\eFishient.exe --scenario .\tomahawk.json
 .\eFishient.exe --pack .\packs\walklight\pack.json --pack .\packs\brasswing.json
 .\eFishient.exe --scenario .\demo.json --trace .\replay.jsonl --exit-after-ms 22000
 ```
@@ -79,7 +80,7 @@ cargo run --locked --manifest-path rust/Cargo.toml
 .\rust\package.ps1
 ```
 
-点透测试在独立 Windows 桌面创建下层见证窗口。组合动作测试在独立桌面检查锤击相位和两种退出顺序。动画库测试逐项播放 36 个片段，回放测试用 `assets/samples/walklight.json` 和 `assets/packs/brasswing.json` 检查换肤和审批。测试结束后均会关闭各自的角色。完整包的文件已包含在 `assets/packs/walklight/` 中。导出动画包需要 Node、.NET Framework SDK，以及装有 Pillow 和 NumPy 的 Python。在项目根目录运行 `node rust/tools/walklight-art/build.cjs`。
+点透测试在独立 Windows 桌面创建下层见证窗口。组合动作测试在独立桌面检查锤击相位和两种退出顺序。动画库测试逐项播放 38 个片段，回放测试用 `assets/samples/walklight.json` 和 `assets/packs/brasswing.json` 检查换肤和审批。测试结束后均会关闭各自的角色。完整包的文件已包含在 `assets/packs/walklight/` 中。导出动画包需要 Node、.NET Framework SDK，以及装有 Pillow 和 NumPy 的 Python。在项目根目录运行 `node rust/tools/walklight-art/build.cjs`。
 
 「边打铁，边举手」的原始分镜在 `assets/design/walklight-forge-and-attention-reference.png`。四张透明原画收在 `assets/source/forge-attention/`。第 0 帧半握抬手，第 16 帧摊掌蓄力，第 27 帧锤面碰到热铁，第 40 帧回弹。每轮按 36 fps 播放 60 帧。要对照实际播放效果，可打开 `assets/design/walklight-forge-and-attention.gif`。更新原画后运行上述导出命令，再执行 `python rust/tools/walklight-art/test_forge_attention.py` 核对四个姿势、双手和火星时序。
 

@@ -36,7 +36,7 @@ Rust 桌面版默认接入 10 种 Codex Hook。接收器按会话汇总正在运
 | --- | --- | --- |
 | `UserPromptSubmit`、`SubagentStart` | 提交新提示词或启动子 Agent → `begin` | 新回合还没有工具运行时，亮黄灯思考。思考期间按随机顺序轮换十种动作，包括托腮眨眼和双左轮转花。 |
 | `PreModelRequest` | 即将请求模型 → `waiting`。后台上下文压缩会被过滤。 | 等模型回复时保持黄灯。若仍有工具运行或审批待处理，继续显示相应动作。 |
-| `PreToolUse` | 普通工具开始 → `tool_start` | 本地命令、文件修改（如 `exec_command`、`apply_patch`）让角色原地打铁或鼓风。同一段连续本地执行保持当前动作。网页搜索、抓取（如 `web.run`）让它原地发报、接收回波。工具类别未知时，亮绿灯走路。 |
+| `PreToolUse` | 普通工具开始 → `tool_start` | 本地命令、文件修改（如 `exec_command`、`apply_patch`）让角色原地打铁或鼓风。同一段连续本地执行保持当前动作。网页搜索、抓取（如 `web.run`）让它原地发报、接收回波。工具类别未知时，亮绿灯行走或骑行。 |
 | `PreToolUse`、`PostToolUse` | 进入或结束被动等待（如 `wait_agent`、`wait_threads`、`sleep`）→ `waiting` | 只有等待时，角色亮黄灯思考。 |
 | `PreToolUse`、`PermissionRequest` | 调用 `request_user_input` 或 `request_user_input_async` 提问，或工具请求权限 → `attention` | 亮红灯、举手等你处理。打铁时可用空着的手举手，拉风箱时先举手，问题处理完后继续鼓风。 |
 | `PostToolUse` | 工具或提问返回 → `tool_end` | Codex 桌面版送达异步问题卡片后，角色持续举手，直到用户处理完待答的问题。还有工具或提问时，继续显示对应动作。正常回到思考时，打铁、鼓风或发报先播完当前一轮，再收势。 |
@@ -70,7 +70,7 @@ Rust 桌面版默认接入 10 种 Codex Hook。接收器按会话汇总正在运
 收工动图跳过了这一分钟的中段。桌面上的每盏红灯都会按各自会话的实际剩余时间逐秒倒数。[查看坐稳后的静帧](assets/design/walklight-actions/stopped.png)
 
 <details>
-<summary>四种步态与对应的转身</summary>
+<summary>四种步态、战斧巡航与折返</summary>
 
 Rust 桌面版会根据实际移动距离推进脚步。一只黄靴踩稳，另一只从灯箱下方迈过，灯箱随之换重心。[步态设计与关键姿势](assets/design/walklight-natural-stride.md)
 
@@ -80,6 +80,8 @@ Rust 桌面版会根据实际移动距离推进脚步。一只黄靴踩稳，另
 | 背手巡街 | ![背手巡街](assets/design/walklight-actions/walk_patrol.gif) | ![背手巡街走到折返点时收住脚步](assets/design/walklight-actions/turn_walk_patrol.gif) |
 | 摆臂赶路 | ![摆臂赶路](assets/design/walklight-actions/walk_brisk.gif) | ![摆臂赶路走到折返点时收住脚步](assets/design/walklight-actions/turn_walk_brisk.gif) |
 | 抬靴探步 | ![抬靴探步](assets/design/walklight-actions/walk_scout.gif) | ![抬靴探步走到折返点时收住脚步](assets/design/walklight-actions/turn_walk_scout.gif) |
+
+持续工作时，走走灯会随机决定走多久、骑多久，步行时从四种步态中选用。摩托沿水平路段、斜线和缓坡前进，靠近桌面工作区边缘时压弯，回正后继续骑。右键选择 **预览动作 → 步态与折返 → 战斧巡航**，可以从当前位置持续试骑。[巡航动图](assets/design/walklight-actions/tomahawk-cruise.gif) · [桌面巡航实测路线](assets/design/walklight-tomahawk-desktop-route.png) · [巡航设计分镜](assets/design/walklight-tomahawk-storyboard.md)
 
 </details>
 

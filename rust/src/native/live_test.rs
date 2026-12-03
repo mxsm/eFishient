@@ -410,6 +410,131 @@ fn waiting_input_and_local_forge_share_one_window_and_clock() {
 }
 
 #[test]
+#[ignore = "rides and interrupts a waiting session's preview on a private Windows desktop"]
+fn live_cruise_menu_moves_the_window_until_follow_or_approval() {
+    let _desktop = PrivateDesktop::new().unwrap();
+    let manifest =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/packs/walklight/pack.json");
+    let pack = Pack::load(&manifest).unwrap();
+    let cruise = CLIP_FIRST
+        + pack
+            .clip_names()
+            .position(|id| id == "ride_tomahawk")
+            .unwrap();
+    let trace = std::env::temp_dir().join(format!(
+        "efishient-live-cruise-{}.jsonl",
+        std::process::id()
+    ));
+    let mut row = Session {
+        id: "cruise-preview".into(),
+        title: "Waiting rider".into(),
+        state: "waiting".into(),
+        turn: "one".into(),
+        ..Default::default()
+    };
+    let mut stage = 0;
+    let mut window = None;
+    let mut checkpoint = (0, 0);
+    let mut changed_at = Instant::now();
+    run_live_inner(
+        vec![pack],
+        NativeOptions {
+            trace: Some(trace.clone()),
+            exit_after_ms: Some(12000),
+        },
+        Platform::init().unwrap(),
+        None,
+        None,
+        || {
+            if stage == 0 {
+                stage = 1;
+                return Some(Ok(sample(vec![row.clone()])));
+            }
+            let views = windows_on_test_thread();
+            let (hwnd, title) = views.first()?;
+            assert_eq!(views.len(), 1);
+            assert_eq!(title, &row.title);
+            assert_eq!(*window.get_or_insert(*hwnd), *hwnd);
+            let mut rect = RECT::default();
+            unsafe { GetWindowRect(*hwnd, &mut rect).unwrap() };
+            let position = (rect.left, rect.top);
+            let moved = (position.0 - checkpoint.0).abs() >= 16;
+            let settled = changed_at.elapsed() >= Duration::from_millis(150);
+            let send = |message, value| unsafe {
+                SendMessageW(*hwnd, message, Some(WPARAM(value)), Some(LPARAM(0)));
+            };
+            match stage {
+                1 => send(WM_COMMAND, cruise),
+                2 if moved => send(WM_LBUTTONDOWN, 1),
+                3 if settled => {} // Remember the drag position after the down message.
+                4 if settled => {
+                    assert_eq!(position, checkpoint);
+                    send(WM_LBUTTONUP, 0);
+                }
+                5 if moved => send(WM_COMMAND, AUTO),
+                6 if settled => {
+                    assert_eq!(position, checkpoint);
+                    send(WM_COMMAND, cruise);
+                }
+                7 if moved => {
+                    row.state = "attention".into();
+                    stage += 1;
+                    checkpoint = position;
+                    changed_at = Instant::now();
+                    return Some(Ok(sample(vec![row.clone()])));
+                }
+                8 if settled => {
+                    assert_eq!(position, checkpoint);
+                    send(WM_COMMAND, cruise); // An outstanding approval keeps its pose.
+                }
+                9 if settled => {
+                    assert_eq!(position, checkpoint);
+                    unsafe { PostQuitMessage(0) };
+                }
+                _ => return None,
+            }
+            stage += 1;
+            checkpoint = position;
+            changed_at = Instant::now();
+            None
+        },
+    )
+    .unwrap();
+    let log = fs::read_to_string(&trace).unwrap();
+    fs::remove_file(trace).unwrap();
+    assert_eq!(stage, 10, "preview stopped at interaction stage {stage}");
+    let frames = log
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .filter(|r| r["event"] == "session")
+        .collect::<Vec<_>>();
+    let mut endings = Vec::new();
+    for row in &frames {
+        assert_eq!(row["session"], "cruise-preview");
+        assert_eq!(row["turn"], "one");
+        assert_eq!(row["hwnd"], window.unwrap().0 as usize);
+        if row["preview"] == true {
+            assert_eq!(row["slot"], "waiting");
+            assert!(matches!(
+                row["clip"].as_str(),
+                Some("ride_tomahawk" | "turn_ride_tomahawk")
+            ));
+        }
+    }
+    for pair in frames
+        .windows(2)
+        .filter(|r| r[0]["preview"] == true && r[1]["preview"] == false)
+    {
+        for field in ["screen_x", "screen_y", "right"] {
+            assert_eq!(pair[0][field], pair[1][field], "handoff changed {field}");
+        }
+        endings.push(pair[1]["slot"].as_str().unwrap());
+    }
+    assert_eq!(endings, ["waiting", "attention"]);
+    assert_eq!(frames.last().unwrap()["clip"], "attention");
+}
+
+#[test]
 #[ignore = "exercises live Win32 windows on a private desktop with an isolated feed"]
 fn live_windows_reconcile_titles_approval_state_and_stopped_retention() {
     let _desktop = PrivateDesktop::new().unwrap();

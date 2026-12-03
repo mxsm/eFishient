@@ -34,12 +34,15 @@ fn walk_span(bounds: RECT) -> [f64; 2] {
     ]
 }
 
+fn displayed_distance((length, [w, h]): (f64, [u32; 2])) -> f64 {
+    let displayed = Placement::new([0, 0, w, h]);
+    length * f64::from(displayed.w) / f64::from(w)
+}
+
 fn desktop_clock(pack: &Pack, motion: &Motion) -> crate::motion::ClipClock {
     let mut clock = crate::motion::ClipClock::from(pack.timing(motion));
-    clock.stride = pack.stride_size(motion).map(|(length, [w, h])| {
-        let displayed = Placement::new([0, 0, w, h]);
-        length * f64::from(displayed.w) / f64::from(w)
-    });
+    clock.stride = pack.cycle_distance(motion).map(displayed_distance);
+    clock.rolling = pack.rolling(motion);
     clock
 }
 use windows::{
@@ -92,9 +95,75 @@ const LOCAL_TOOL_FIRST: usize = 32;
 struct Preview {
     clip: String,
     seconds: f64,
+    ride: Option<Box<Motion>>,
+    sync_ride_route: bool,
+    last_advance: Instant,
 }
 
 impl Preview {
+    fn new(pack: &Pack, clip: &str) -> Self {
+        let ride = pack.roll_distance(clip).map(|_| {
+            let mut motion = Motion::new();
+            motion.apply(&Action::Working);
+            Box::new(motion)
+        });
+        Self {
+            clip: clip.into(),
+            seconds: 0.0,
+            ride,
+            sync_ride_route: true,
+            last_advance: Instant::now(),
+        }
+    }
+
+    fn advance(
+        &mut self,
+        session: &mut Motion,
+        pack: &Pack,
+        dt: f64,
+        span: [f64; 2],
+        dragging: bool,
+    ) {
+        // A native menu can block the UI for seconds before the selection is made.
+        // Only time since the selection belongs to this preview.
+        if let Some(ride) = &mut self.ride {
+            let now = Instant::now();
+            let dt = dt.min((now - self.last_advance).as_secs_f64());
+            self.last_advance = now;
+            self.seconds += dt;
+            // The preview owns its curve while the underlying session continues
+            // observing real events. A drag changes the shared on-screen origin.
+            if self.sync_ride_route || dragging {
+                ride.copy_route_from(session);
+            }
+            self.sync_ride_route = dragging;
+            ride.set_walk_span(span);
+            ride.advance_with_roaming(dt, !dragging, |_| {
+                let mut clock = crate::motion::ClipClock::from((
+                    pack.clip_duration(&self.clip).unwrap_or(0.0),
+                    true,
+                ));
+                clock.stride = pack.roll_distance(&self.clip).map(displayed_distance);
+                clock.rolling = true;
+                clock
+            });
+            session.copy_route_from(ride);
+        } else {
+            self.seconds += dt;
+        }
+    }
+
+    /// The authored half-turn reaches a symmetrical head-on pose. Unwind it
+    /// mirrored to complete the corner, as on the live route.
+    fn rolling_turn(&self, pack: &Pack) -> Option<(f64, bool)> {
+        if !pack.rolling_turn(&self.clip) {
+            return None;
+        }
+        let t = (self.seconds / pack.clip_duration(&self.clip)?).rem_euclid(4.0);
+        let phase = 1.0 - (t.rem_euclid(2.0) - 1.0).abs();
+        Some((phase, !(1.0..3.0).contains(&t)))
+    }
+
     fn phase(&self, pack: &Pack) -> f64 {
         let duration = pack.clip_duration(&self.clip).unwrap_or(1.0);
         let hold = if pack.clip_loops(&self.clip) {
@@ -764,11 +833,13 @@ pub fn run(
                     dt = 0.0;
                 }
                 i if i >= CLIP_FIRST && !motion.departing() => {
-                    if let Some(clip) = packs[selected].clip_names().nth(i - CLIP_FIRST) {
-                        preview = Some(Preview {
-                            clip: clip.to_owned(),
-                            seconds: 0.0,
-                        });
+                    if let Some(clip) = packs[selected].clip_names().nth(i - CLIP_FIRST)
+                        && (!matches!(
+                            motion.slot(),
+                            "attention" | crate::motion::TOOL_LOCAL_ATTENTION
+                        ) || packs[selected].roll_distance(clip).is_none())
+                    {
+                        preview = Some(Preview::new(&packs[selected], clip));
                     }
                 }
                 i if i >= PACK_FIRST && i - PACK_FIRST < packs.len() => {
@@ -792,7 +863,13 @@ pub fn run(
         motion.set_walk_span(walk_span(bounds));
         packs[selected].sync_local_preference(&mut motion);
         if let Some(preview) = &mut preview {
-            preview.seconds += dt;
+            preview.advance(
+                &mut motion,
+                &packs[selected],
+                dt,
+                walk_span(bounds),
+                drag.is_some(),
+            );
         } else if held {
             motion.advance(dt, |m| desktop_clock(&packs[selected], m));
         } else {
