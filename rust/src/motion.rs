@@ -2,7 +2,8 @@
 use serde::Deserialize;
 use std::collections::HashSet;
 use std::f64::consts::TAU;
-use std::hash::{BuildHasher, RandomState};
+use std::hash::{BuildHasher, DefaultHasher, Hash, Hasher, RandomState};
+use std::sync::Arc;
 
 pub const STOPPED_TIMEOUT: f64 = 60.0;
 /// Whole seconds shown in the red lens. Use the same sub-tick tolerance as retirement.
@@ -20,8 +21,10 @@ pub fn is_local_tool(slot: &str) -> bool {
 pub struct ClipClock {
     pub period: f64,
     pub loops: bool,
-    /// Screen pixels covered by both steps at the current sprite scale.
+    /// Screen pixels covered by one stride or wheel cycle at the current scale.
     pub stride: Option<f64>,
+    /// A rolling gait steers through its U-turn instead of planting at the boundary.
+    pub rolling: bool,
 }
 
 impl From<(f64, bool)> for ClipClock {
@@ -30,11 +33,162 @@ impl From<(f64, bool)> for ClipClock {
             period,
             loops,
             stride: None,
+            rolling: false,
         }
     }
 }
 
 const DEPTH_RATE: f64 = std::f64::consts::FRAC_PI_2 * 54.0 / 93.0;
+
+/// Two parallel runs with a level entrance, a smooth grade, a level exit and
+/// semicircular hairpins. One parameter unit spans each section. Wheel travel
+/// uses physical arc length, while the route clock eases through a bank.
+#[derive(Debug)]
+struct RideCourse {
+    span: [f64; 2],
+    radius: f64,
+    start: f64,
+    invert: bool,
+    initial_y: f64,
+    offset: f64,
+    samples: Vec<RideSample>,
+    join_index: usize,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct RideSample {
+    parameter: f64,
+    road: f64,
+    /// Distance a straight-running bike would cover in the same elapsed time.
+    clock: f64,
+}
+
+impl RideCourse {
+    const SAMPLES: usize = 96;
+    const JOIN: f64 = 0.5;
+
+    fn through(position: (f64, f64), right: bool, downhill: bool, span: [f64; 2]) -> Self {
+        let [w, h] = span;
+        let r = (w * 0.10).min(h * 0.14).min(90.0);
+        let x = position.0 * w;
+        let start = if x < r {
+            let a = (1.0 - x / r).clamp(0.0, 1.0).asin() / std::f64::consts::PI;
+            3.0 + if right { 1.0 - a } else { a }
+        } else if x > w - r {
+            let a = ((x - w + r) / r).clamp(0.0, 1.0).asin() / std::f64::consts::PI;
+            1.0 + if right { a } else { 1.0 - a }
+        } else {
+            let t = (x - r) / (w - 2.0 * r);
+            if right { t } else { 3.0 - t }
+        };
+        let mut course = Self {
+            span,
+            radius: r,
+            start,
+            invert: right != downhill,
+            initial_y: 0.0,
+            offset: 0.0,
+            samples: vec![RideSample::default()],
+            join_index: 0,
+        };
+        course.initial_y = course.point(0.0).1;
+        course.offset = position.1 * h - course.initial_y;
+        let mut previous = course.point(0.0);
+        let count = (Self::SAMPLES as f64 * (4.0 + Self::JOIN)) as usize;
+        let mut samples: Vec<_> = (1..=count)
+            .map(|i| i as f64 / Self::SAMPLES as f64)
+            .collect();
+        // A quadrant boundary changes parameter speed; never interpolate
+        // across it in the distance table. Include the precise edge apex too.
+        samples.extend(
+            (0..20)
+                .map(|i| f64::from(i) * 0.5 - start)
+                .filter(|t| *t > 0.0 && *t < 4.0 + Self::JOIN),
+        );
+        samples.sort_by(f64::total_cmp);
+        samples.dedup_by(|a, b| (*a - *b).abs() < 1e-12);
+        let mut sample = RideSample::default();
+        let speed = |turn: f64| 1.0 - 0.18 * turn * turn * (3.0 - 2.0 * turn);
+        for t in samples {
+            let p = course.point(t);
+            let length = (p.0 - previous.0).hypot(p.1 - previous.1);
+            sample.road += length;
+            sample.clock += length * (1.0 / speed(p.2) + 1.0 / speed(previous.2)) * 0.5;
+            sample.parameter = t;
+            course.samples.push(sample);
+            if (t - Self::JOIN).abs() < 1e-12 {
+                course.join_index = course.samples.len() - 1;
+            }
+            previous = p;
+        }
+        course
+    }
+
+    /// Pixel position and fraction turned towards the viewer (1 at the apex).
+    fn point(&self, parameter: f64) -> (f64, f64, f64) {
+        let [w, h] = self.span;
+        let r = self.radius;
+        let u = (self.start + parameter).rem_euclid(4.0);
+        let local = u.fract();
+        let angle = std::f64::consts::PI * local;
+        let turn = 1.0 - (2.0 * local - 1.0).abs();
+        let (x, lane, turning) = match u as usize {
+            0 => (r + (w - 2.0 * r) * local, -r, 0.0),
+            1 => (w - r + r * angle.sin(), -r * angle.cos(), turn),
+            2 => (w - r - (w - 2.0 * r) * local, r, 0.0),
+            _ => (r - r * angle.sin(), r * angle.cos(), turn),
+        };
+        let grade = ((x / w - 0.24) / 0.50).clamp(0.0, 1.0);
+        let rise = (grade * grade * (3.0 - 2.0 * grade) - 0.5) * (h * 0.38).min(w * 0.24);
+        let mut y = h * 0.5
+            + if self.invert {
+                -lane - rise
+            } else {
+                lane + rise
+            };
+        if parameter < Self::JOIN && self.offset != 0.0 {
+            // Join from the exact drop / dismount position. Scale the offset
+            // by available headroom to keep the whole entrance inside the desk.
+            let t = (parameter / Self::JOIN).clamp(0.0, 1.0);
+            let fade = 1.0 - t * t * (3.0 - 2.0 * t);
+            let room = if self.offset > 0.0 {
+                (h - y) / (h - self.initial_y)
+            } else {
+                y / self.initial_y
+            };
+            y += self.offset * fade * room;
+        }
+        (x, y, turning)
+    }
+
+    fn sample_at(&self, clock: f64) -> (f64, f64) {
+        let join = self.samples[self.join_index];
+        let end = self.samples.last().unwrap();
+        let lap_clock = end.clock - join.clock;
+        let laps = ((clock - join.clock) / lap_clock).floor().max(0.0);
+        let clock = clock - laps * lap_clock;
+        let i = self
+            .samples
+            .partition_point(|sample| sample.clock <= clock)
+            .clamp(1, self.samples.len() - 1);
+        let a = self.samples[i - 1];
+        let b = self.samples[i];
+        let t = (clock - a.clock) / (b.clock - a.clock);
+        (
+            a.parameter + (b.parameter - a.parameter) * t,
+            a.road + (b.road - a.road) * t + laps * (end.road - join.road),
+        )
+    }
+}
+
+#[derive(Clone, Debug)]
+struct RideRoute {
+    course: Arc<RideCourse>,
+    clock: f64,
+    road: f64,
+    tangent: [f64; 2],
+    turn: f64,
+}
 
 fn draw_thinking_seed() -> u64 {
     RandomState::new().hash_one(())
@@ -92,6 +246,28 @@ enum Attention {
     Input,
 }
 
+/// Schedule changes during one uninterrupted stretch of ordinary work.
+#[derive(Debug, Default)]
+struct WorkLeg {
+    index: u64,
+    remaining: f64,
+    started_at: f64,
+    passed_edge: bool,
+}
+
+impl WorkLeg {
+    fn new(session: u32, bout: u64, index: u64, started_at: f64) -> Self {
+        let mut hash = DefaultHasher::new();
+        (session, bout, index).hash(&mut hash);
+        Self {
+            index,
+            remaining: 12.0 + (hash.finish() % 11) as f64,
+            started_at,
+            passed_edge: false,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Motion {
     base: &'static str,
@@ -104,6 +280,7 @@ pub struct Motion {
     slot_seconds: f64,
     session_seed: u32,
     walks_started: u64,
+    work_leg: WorkLeg,
     waits_started: u64,
     thinking_seed: u64,
     local_seed: u32,
@@ -123,6 +300,7 @@ pub struct Motion {
     walk_span: [f64; 2],
     last_stride_phase: f64,
     active_stride: Option<f64>,
+    ride: Option<RideRoute>,
 }
 
 impl Motion {
@@ -146,6 +324,7 @@ impl Motion {
             slot_seconds: 0.0,
             session_seed: seed,
             walks_started: 0,
+            work_leg: WorkLeg::default(),
             waits_started: 1,
             thinking_seed: draw_thinking_seed(),
             local_seed: draw_thinking_seed() as u32,
@@ -163,6 +342,7 @@ impl Motion {
             walk_span: [0.0; 2],
             last_stride_phase: 0.0,
             active_stride: None,
+            ride: None,
         }
     }
 
@@ -206,6 +386,35 @@ impl Motion {
 
     pub fn walk_seed_and_bout(&self) -> (u32, u64) {
         (self.session_seed, self.walks_started.saturating_sub(1))
+    }
+
+    pub fn work_leg(&self) -> u64 {
+        self.work_leg.index
+    }
+
+    pub fn locomotion_age(&self) -> f64 {
+        if self.playing == "working" {
+            self.slot_seconds - self.work_leg.started_at
+        } else {
+            self.slot_seconds
+        }
+    }
+
+    fn advance_work_leg(&mut self, elapsed: f64, rolling: bool, turned: bool) {
+        self.work_leg.remaining -= elapsed;
+        self.work_leg.passed_edge |= turned;
+        // Finish a ride's U-turn and give the bike room to straighten before dismounting.
+        if self.work_leg.remaining <= 0.0
+            && (!rolling || self.work_leg.passed_edge)
+            && (0.12..=0.88).contains(&self.position().0)
+        {
+            self.work_leg = WorkLeg::new(
+                self.session_seed,
+                self.walks_started,
+                self.work_leg.index.wrapping_add(1),
+                self.slot_seconds + elapsed,
+            );
+        }
     }
 
     pub fn waiting_variation(&self) -> f64 {
@@ -262,6 +471,10 @@ impl Motion {
 
     pub fn horizontal_speed_fraction(&self) -> f64 {
         self.x_angle.sin().abs()
+    }
+
+    pub fn ride_turn_phase(&self) -> Option<f64> {
+        self.ride.as_ref().map(|ride| ride.turn)
     }
 
     pub fn visible(&self) -> bool {
@@ -362,7 +575,18 @@ impl Motion {
     }
 
     pub fn set_walk_span(&mut self, span: [f64; 2]) {
+        if self.walk_span != span {
+            self.ride = None;
+        }
         self.walk_span = span;
+    }
+
+    /// Transfer the displayed route without touching the receiving session's clocks or state.
+    pub fn copy_route_from(&mut self, other: &Self) {
+        self.x_angle = other.x_angle;
+        self.y_angle = other.y_angle;
+        self.walk_span = other.walk_span;
+        self.ride.clone_from(&other.ride);
     }
 
     pub fn stride_phase(&self) -> f64 {
@@ -375,6 +599,9 @@ impl Motion {
 
     /// Tangent in the desktop's pixel coordinates, including the new heading at a pivot.
     pub fn ground_direction(&self) -> [f64; 2] {
+        if let Some(ride) = &self.ride {
+            return ride.tangent;
+        }
         let x = if self.facing_right() {
             self.walk_span[0]
         } else {
@@ -390,11 +617,23 @@ impl Motion {
     /// is reached without reversing the feet or snapping to a particular frame.
     pub fn grounded_approach(&self, entry: f64) -> Option<f64> {
         let length = self.active_stride?;
+        let zone = length * 1.3;
+        if let Some(ride) = &self.ride {
+            let width = self.walk_span[0];
+            let x = self.position().0 * width;
+            let right_edge = x > width / 2.0;
+            let distance = (x.min(width - x) - ride.course.radius).max(0.0);
+            return Some(self.match_turn_entry(
+                entry,
+                distance,
+                length,
+                right_edge == self.facing_right(),
+            ));
+        }
         let angle = self.x_angle.rem_euclid(std::f64::consts::PI);
         let approaching = angle > std::f64::consts::FRAC_PI_2;
         let edge_angle = angle.min(std::f64::consts::PI - angle);
         let remaining = (0.14_f64.asin().cos() - edge_angle.cos()).max(0.0);
-        let zone = length * 1.3;
         if self.walk_span[0] * remaining / 2.0 >= zone {
             return Some(self.phase);
         }
@@ -405,7 +644,11 @@ impl Motion {
             self.y_angle - depth
         };
         let distance = self.arc_length(start, depth);
-        let t = (1.0 - distance / zone).clamp(0.0, 1.0);
+        Some(self.match_turn_entry(entry, distance, length, approaching))
+    }
+
+    fn match_turn_entry(&self, entry: f64, distance: f64, length: f64, approaching: bool) -> f64 {
+        let t = (1.0 - distance / (length * 1.3)).clamp(0.0, 1.0);
         let target = entry
             + if approaching {
                 -distance / length
@@ -413,7 +656,7 @@ impl Motion {
                 distance / length
             };
         let error = target - self.phase;
-        Some((self.phase + (error - error.round()) * t * t * (3.0 - 2.0 * t)).rem_euclid(1.0))
+        (self.phase + (error - error.round()) * t * t * (3.0 - 2.0 * t)).rem_euclid(1.0)
     }
 
     /// Re-run an exhibition scenario in place, preserving the heading on both axes.
@@ -421,6 +664,7 @@ impl Motion {
         *self = Self {
             x_angle: self.x_angle,
             y_angle: self.y_angle,
+            ride: self.ride.clone(),
             walk_span: self.walk_span,
             last_stride_phase: self.last_stride_phase,
             session_seed: self.session_seed,
@@ -435,6 +679,7 @@ impl Motion {
 
     /// Move the path's origin to the dropped point, retaining the current direction.
     pub fn set_position(&mut self, x: f64, y: f64) {
+        self.ride = None;
         fn angle(value: f64, previous: f64) -> f64 {
             if !value.is_finite() {
                 return previous;
@@ -468,6 +713,7 @@ impl Motion {
         self.slot_seconds = 0.0;
         if slot == "working" {
             self.walks_started = self.walks_started.wrapping_add(1);
+            self.work_leg = WorkLeg::new(self.session_seed, self.walks_started, 0, 0.0);
         } else if slot == "waiting" {
             self.waits_started = self.waits_started.wrapping_add(1);
         }
@@ -618,6 +864,45 @@ impl Motion {
         pixels
     }
 
+    fn roll(&mut self, clock_pixels: f64) -> f64 {
+        let position = self.position();
+        let right = self.facing_right();
+        let downhill = self.y_angle.sin() >= 0.0;
+        let route = self.ride.get_or_insert_with(|| RideRoute {
+            course: Arc::new(RideCourse::through(
+                position,
+                right,
+                downhill,
+                self.walk_span,
+            )),
+            clock: 0.0,
+            road: 0.0,
+            tangent: [1.0, 0.0],
+            turn: 0.0,
+        });
+        route.clock += clock_pixels;
+        let (t, road) = route.course.sample_at(route.clock);
+        let travel = road - route.road;
+        route.road = road;
+        let (x, y, turn) = route.course.point(t);
+        let before = route.course.point(t - 1e-5);
+        let after = route.course.point(t + 1e-5);
+        let dx = after.0 - before.0;
+        let dy = after.1 - before.1;
+        let length = dx.hypot(dy).max(f64::EPSILON);
+        route.tangent = [dx / length, dy / length];
+        route.turn = turn;
+        // Both modes share their exact screen position and outgoing facing.
+        // The walking oscillator can take over at this coordinate immediately.
+        let angle = |value: f64, span: f64, forward: bool| {
+            let a = (1.0 - 2.0 * (value / span).clamp(0.0, 1.0)).acos();
+            if forward { a } else { TAU - a }
+        };
+        self.x_angle = angle(x, self.walk_span[0], dx >= 0.0);
+        self.y_angle = angle(y, self.walk_span[1], dy >= 0.0);
+        travel
+    }
+
     /// Integrate the screen-space tangent over depth angle. Whole periods are
     /// identical; even a resume after hours requires only bounded work.
     fn arc_length(&self, start: f64, depth: f64) -> f64 {
@@ -679,6 +964,7 @@ impl Motion {
             period,
             loops,
             stride,
+            rolling,
         } = timing(self).into();
         let stride = stride.filter(|length| {
             length.is_finite()
@@ -694,6 +980,7 @@ impl Motion {
         self.active_stride = stride;
         let mut travel = 0.0;
         if self.playing == "working" && allow_roaming {
+            let was_right = self.facing_right();
             // Ease out of the planted pose without accruing steps in place.
             let launch = |time: f64| {
                 const RAMP: f64 = 0.22;
@@ -709,7 +996,21 @@ impl Motion {
             } else {
                 remaining
             };
-            travel = self.roam(walk_time, stride.is_some());
+            if rolling
+                && let Some(length) = stride
+                && self.walk_span[1] > 0.0
+            {
+                let clock_pixels =
+                    (launch(self.slot_seconds + remaining) - launch(self.slot_seconds)) * length
+                        / period;
+                travel = self.roll(clock_pixels);
+            } else {
+                self.ride = None;
+                travel = self.roam(walk_time, stride.is_some());
+            }
+            if self.walk_span[0] > 0.0 {
+                self.advance_work_leg(remaining, rolling, self.facing_right() != was_right);
+            }
         }
         self.slot_seconds += remaining;
         if let Some(length) = stride
@@ -893,6 +1194,7 @@ mod tests {
             period: 1.0,
             loops: true,
             stride: (m.slot() == "working").then_some(70.0),
+            rolling: false,
         };
         let mut m = Motion::new();
         m.set_walk_span([1600.0, 0.0]);
@@ -925,6 +1227,7 @@ mod tests {
             period: 1.0,
             loops: true,
             stride: Some(85.0),
+            rolling: false,
         };
         let run = |slices: usize| {
             let mut m = Motion::new();
@@ -942,6 +1245,109 @@ mod tests {
         close(full.position().1, divided.position().1);
         assert!((full.phase() - divided.phase()).abs() < 1e-6);
         assert!(!full.facing_right());
+    }
+
+    fn ride_clock(_: &Motion) -> ClipClock {
+        ClipClock {
+            period: 1.0,
+            loops: true,
+            stride: Some(141.0),
+            rolling: true,
+        }
+    }
+
+    #[test]
+    fn riding_crosses_level_and_sloped_runs_and_keeps_moving_through_both_hairpins() {
+        let [w, h] = [1580.0, 820.0];
+        let mut m = Motion::new();
+        m.set_walk_span([w, h]);
+        m.set_position(0.42, 0.54);
+        m.apply(&Action::Working);
+        m.advance(35.0, ride_clock);
+        let mut flat = [0, 0];
+        let mut sloped = [0, 0];
+        let mut apex = [false, false];
+        let mut last = m.position();
+        let mut tangent = m.ground_direction();
+        let mut wheel = m.phase();
+        for _ in 0..(60 * 34) {
+            m.advance(1.0 / 60.0, ride_clock);
+            let position = m.position();
+            let next = m.ground_direction();
+            let distance = ((position.0 - last.0) * w).hypot((position.1 - last.1) * h);
+            let wheel_distance = (m.phase() - wheel).rem_euclid(1.0) * 141.0;
+            assert!((wheel_distance - distance).abs() < 0.015);
+            assert!((1.88..2.40).contains(&distance), "distance {distance}");
+            assert!(next[0] * tangent[0] + next[1] * tangent[1] > 0.995);
+            assert!((0.0..=1.0).contains(&position.0) && (0.0..=1.0).contains(&position.1));
+            let turn = m.ride_turn_phase().unwrap();
+            if turn > 0.98 {
+                assert!((1.90..1.96).contains(&distance), "apex speed {distance}");
+                assert!(next[1].abs() > 0.995);
+                let toward_right_edge = position.0 > 0.5;
+                let gap = if toward_right_edge {
+                    1.0 - position.0
+                } else {
+                    position.0
+                };
+                assert!(gap * w < 0.1);
+                apex[usize::from(toward_right_edge)] = true;
+            } else if turn == 0.0 {
+                assert!((2.30..2.40).contains(&distance), "cruise speed {distance}");
+                if next[1].abs() < 1e-6 {
+                    flat[usize::from(m.facing_right())] += 1;
+                } else if next[1].abs() > 0.35 {
+                    sloped[usize::from(next[1] > 0.0)] += 1;
+                }
+            }
+            last = position;
+            tangent = next;
+            wheel = m.phase();
+        }
+        assert_eq!(apex, [true, true]);
+        assert!(flat.into_iter().chain(sloped).all(|samples| samples >= 30));
+    }
+
+    #[test]
+    fn a_ride_reanchors_after_a_drop_or_resize_and_hands_its_position_back_to_walking() {
+        for span in [[1600.0, 800.0], [540.0, 1200.0], [1.0, 1.0]] {
+            for (x, y) in [(0.0, 0.0), (1.0, 1.0), (0.03, 0.8), (0.44, 0.52)] {
+                let mut m = Motion::new();
+                m.apply(&Action::Working);
+                m.set_walk_span(span);
+                m.set_position(x, y);
+                m.advance(0.0, ride_clock);
+                close(m.position().0, x);
+                close(m.position().1, y);
+                m.advance(0.52, ride_clock);
+                let riding = m.position();
+                m.set_walk_span([span[1], span[0]]);
+                m.advance(0.0, ride_clock);
+                close(m.position().0, riding.0);
+                close(m.position().1, riding.1);
+                m.advance_with_roaming(3.0, false, ride_clock);
+                close(m.position().0, riding.0);
+                close(m.position().1, riding.1);
+                m.advance(0.0, clock);
+                assert!(m.ride_turn_phase().is_none());
+                close(m.position().0, riding.0);
+                close(m.position().1, riding.1);
+            }
+        }
+        let simulate = |slices| {
+            let mut m = Motion::new();
+            m.apply(&Action::Working);
+            m.set_walk_span([1530.0, 806.0]);
+            for _ in 0..slices {
+                m.advance(75.0 / f64::from(slices), ride_clock);
+            }
+            m
+        };
+        let whole = simulate(1);
+        let divided = simulate(4500);
+        close(whole.position().0, divided.position().0);
+        close(whole.position().1, divided.position().1);
+        close(whole.phase(), divided.phase());
     }
 
     #[test]

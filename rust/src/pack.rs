@@ -565,9 +565,26 @@ impl Pack {
         })
     }
 
-    pub fn stride_size(&self, motion: &Motion) -> Option<(f64, [u32; 2])> {
-        let (walk, _, _, stride) = self.playback.stride(motion)?;
-        Some((stride.length, self.specs[self.clips[walk].page].frame_size))
+    pub fn cycle_distance(&self, motion: &Motion) -> Option<(f64, [u32; 2])> {
+        let (clip, length) = self.playback.cycle_distance(motion)?;
+        Some((length, self.specs[self.clips[clip].page].frame_size))
+    }
+
+    pub fn rolling(&self, motion: &Motion) -> bool {
+        self.playback.rolling(motion)
+    }
+
+    pub fn rolling_turn(&self, clip: &str) -> bool {
+        self.playback.rolling_turn(clip)
+    }
+
+    pub fn roll_distance(&self, clip: &str) -> Option<(f64, [u32; 2])> {
+        let length = self.playback.roll_distance(clip)?;
+        Some((length, self.specs[self.clips[clip].page].frame_size))
+    }
+
+    pub fn rolling_pose(&self, clip: &str, motion: &Motion) -> Option<(&str, f64)> {
+        self.playback.rolling_pose(clip, motion)
     }
 
     pub fn ground_frame(&self, motion: &Motion, clip: &str, phase: f64) -> Option<GroundFrame> {
@@ -790,7 +807,20 @@ mod tests {
         let valid = json!({"length":3.0,"contacts":[[1.25,0],[0.25,0]],"turnContacts":[[1,0]]});
         let parse = |doc: &Value| Manifest::parse(doc.to_string().as_bytes());
         assert!(parse(&doc).is_ok()); // Older v2 packs still use timed gaits.
+        let gait = &mut doc["playback"]["gaits"][0];
+        gait["rollDistance"] = json!(3);
+        assert!(parse(&doc).is_ok());
+        for invalid in [json!(0), json!(5), Value::Null] {
+            let mut invalid_doc = doc.clone();
+            invalid_doc["playback"]["gaits"][0]["rollDistance"] = invalid;
+            assert!(parse(&invalid_doc).is_err());
+        }
         doc["playback"]["gaits"][0]["stride"] = valid.clone();
+        assert!(parse(&doc).is_err()); // Wheel rotation and planted feet use different contacts.
+        doc["playback"]["gaits"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("rollDistance");
         assert!(parse(&doc).is_ok());
         for (key, invalid) in [
             ("length", json!(0)),

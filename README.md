@@ -36,7 +36,7 @@ The Rust desktop app listens for 10 Codex hooks by default. The receiver tracks 
 | --- | --- | --- |
 | `UserPromptSubmit`, `SubagentStart` | A user submits a prompt or a subagent starts → `begin` | A fresh turn with no tool running starts with a yellow thinking light. While it thinks, the character plays ten gestures in shuffled order, including a chin-rest blink and a twin-revolver twirl. |
 | `PreModelRequest` | A model request is about to start → `waiting`. Background context compaction is filtered out. | The light stays yellow while waiting for the model. If a tool is still running or an approval is pending, the character continues the corresponding action. |
-| `PreToolUse` | A regular tool call starts → `tool_start` | Local commands and file edits such as `exec_command` and `apply_patch` start a hammering or bellows performance. The character keeps the same action while the local tool runs. Web searches and fetches such as `web.run` bring out the radio. If the tool category is unknown, the character walks with its green light on. |
+| `PreToolUse` | A regular tool call starts → `tool_start` | Local commands and file edits such as `exec_command` and `apply_patch` start a hammering or bellows performance. The character keeps the same action while the local tool runs. Web searches and fetches such as `web.run` bring out the radio. If the tool category is unknown, the character walks or rides with its green light on. |
 | `PreToolUse`, `PostToolUse` | A passive wait such as `wait_agent`, `wait_threads`, or `sleep` starts or finishes → `waiting` | When waiting is the only activity, the character thinks with its yellow light on. |
 | `PreToolUse`, `PermissionRequest` | `request_user_input` or `request_user_input_async` asks a question, or a tool requests permission → `attention` | The red light comes on and the character raises a hand. During hammering it can keep working with its free hand. During bellows work it raises its hand, then resumes pumping when the question clears. |
 | `PostToolUse` | A tool or question returns → `tool_end` | On Codex Desktop, delivery of an asynchronous question leaves the hand raised until the user answers the outstanding cards. Any remaining tool or question determines the next action. When returning to thinking, the character finishes its current hammer, bellows or radio cycle and puts the tool away. |
@@ -70,7 +70,7 @@ These clips show the default animation pack in action. To try one on your deskto
 The sitting preview skips the middle of the minute. On the desktop, the red light counts down in real time for each session. [View the seated pose](assets/design/walklight-actions/stopped.png)
 
 <details>
-<summary>Four walks and their turns</summary>
+<summary>Four walks, a Tomahawk ride, and their turns</summary>
 
 The Rust desktop pet matches each walk to the distance it travels. Watch the planted boot as the other leg swings past and the lamp shifts its weight. [Walk-cycle design and key poses](assets/design/walklight-natural-stride.md)
 
@@ -80,6 +80,8 @@ The Rust desktop pet matches each walk to the distance it travels. Watch the pla
 | Patrol | ![Patrolling with hands behind the back](assets/design/walklight-actions/walk_patrol.gif) | ![The patrol slows at the turning point](assets/design/walklight-actions/turn_walk_patrol.gif) |
 | Brisk walk | ![Taking brisk steps with swinging arms](assets/design/walklight-actions/walk_brisk.gif) | ![The brisk walk slows at the turning point](assets/design/walklight-actions/turn_walk_brisk.gif) |
 | Scouting step | ![Lifting a boot to test the next step](assets/design/walklight-actions/walk_scout.gif) | ![The scouting step slows at the turning point](assets/design/walklight-actions/turn_walk_scout.gif) |
+
+During uninterrupted work, Walklight switches between four walking gaits and a cartoon Dodge Tomahawk ride at varied intervals. The bike cruises along level stretches, crosses the desktop diagonally, climbs gentle slopes, and banks at the edge of the work area. Right-click Walklight and choose **预览动作 → 步态与折返 → 战斧巡航** to keep riding from its current position. [Animated preview](assets/design/walklight-actions/tomahawk-cruise.gif) · [Desktop route](assets/design/walklight-tomahawk-desktop-route.png) · [Illustrated storyboard](assets/design/walklight-tomahawk-storyboard.md)
 
 </details>
 

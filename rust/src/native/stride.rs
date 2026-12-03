@@ -29,6 +29,51 @@ pub(super) struct FootProjection {
     midstance: i32,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Projection {
+    Feet(FootProjection),
+    Wheels(i32),
+}
+
+impl Projection {
+    pub fn wheels(motion: &Motion) -> Option<Self> {
+        // Depth travel is foreshortened on the desktop. Pitch the entire
+        // vehicle together, then square it to the camera at the pivot.
+        let [dx, dy] = motion.ground_direction();
+        let pitch = (dy.atan2(dx.abs()) * 0.5).clamp(-0.10, 0.10);
+        let bank = motion.ride_turn_phase().unwrap_or(0.0);
+        let angle = fixed(pitch * (1.0 - bank));
+        (angle != 0).then_some(Self::Wheels(angle))
+    }
+
+    pub fn paint(self, source: &Page) -> Page {
+        let angle = match self {
+            Self::Feet(feet) => return feet.paint(source),
+            Self::Wheels(angle) => angle,
+        };
+        let (sin, cos) = float(angle).sin_cos();
+        let w = source.width as usize;
+        let cx = (f64::from(source.width) - 1.0) / 2.0;
+        let cy = (f64::from(source.height) - 1.0) / 2.0;
+        let mut page = Page {
+            width: source.width,
+            height: source.height,
+            bgra: vec![0; source.bgra.len()],
+        };
+        for (y, row) in page.bgra.chunks_exact_mut(w * 4).enumerate() {
+            let dy = y as f64 - cy;
+            let mut sx = cx - cos * cx + sin * dy;
+            let mut sy = cy + sin * cx + cos * dy;
+            for pixel in row.as_chunks_mut::<4>().0 {
+                *pixel = bilinear(source, sx, sy);
+                sx += cos;
+                sy -= sin;
+            }
+        }
+        page
+    }
+}
+
 const PRECISION: f64 = 256.0;
 const BOOT_HEIGHT: f64 = 0.10;
 fn fixed(value: f64) -> i32 {
@@ -296,7 +341,7 @@ mod tests {
             m.set_walk_span([1652.0, 866.0]);
             m.set_position(0.97, 0.50);
             let gait = pack.presentation(&m).unwrap().0;
-            if !seen.insert(gait) {
+            if pack.rolling(&m) || !seen.insert(gait) {
                 continue;
             }
             for uphill in [false, true] {

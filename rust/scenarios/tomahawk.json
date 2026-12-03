@@ -1,0 +1,10 @@
+{
+  "session": "walklight-tomahawk-cruise",
+  "title": "走走灯 · 战斧巡航",
+  "duration_ms": 32000,
+  "events": [
+    { "at_ms": 0, "event": "begin" },
+    { "at_ms": 0, "event": "working" },
+    { "at_ms": 30200, "event": "stop" }
+  ]
+}
