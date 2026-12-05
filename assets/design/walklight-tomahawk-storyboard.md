@@ -8,7 +8,7 @@
 
 [卡通主视觉](walklight-tomahawk-cartoon-cruise.png) · [特效分镜](walklight-tomahawk-cartoon-storyboard.png)
 
-桌宠沿水平路段和缓坡行驶，在工作区两侧压弯折返。[桌面巡航实测路线](walklight-tomahawk-desktop-route.png)
+桌宠成品采用亮黄色车漆，保留蓝灰色轮毂和排气管。骑行时沿水平路段和缓坡前进，在工作区两侧压弯折返。[黄色战斧巡航动图](walklight-actions/tomahawk-cruise.gif) · [桌面巡航实测路线](walklight-tomahawk-desktop-route.png)
 
 把战斧的车身压短，轮胎画得饱满，轮毂用一道蓝色月牙表现旋转。起步前留出干净的桌面。手腕一拧，握把旁出现三枚短促的亮线。后轮滚起来，几团奶油色烟尘和薄荷绿尾迹接上这个动作。过长尾夹时，尾迹沿着刚驶过的路弯成弧线。向左回程后，烟尘散尽，只在后轮右侧留下一笔绿色。
 

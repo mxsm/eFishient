@@ -24,6 +24,7 @@ CREAM = "#fff3c5"
 MINT = "#89e8b4"
 NAVY = "#374a86"
 METAL = "#b1c7ec"
+BODY_YELLOW = "#ffd326"
 
 
 def hull(points):
@@ -140,7 +141,7 @@ def wheel(view, axle, z, radius, phase):
 
 
 def tank(view, bounce):
-    # Longitudinal stations of the silver hood, lofted over the V10.
+    # Longitudinal stations of the yellow bodywork, lofted over the V10.
     stations = [(-39,24,3,5),(-29,27,8,6),(-13,31,12,9),
                 (7,35,14,12),(24,38,13,13),(34,39,11,10),(40,39,8,8)]
     angles = np.linspace(0, TAU, 33)
@@ -152,12 +153,12 @@ def tank(view, bounce):
         for i in range(len(angles)-1):
             a = (angles[i]+angles[i+1])/2
             light = math.sin(a)
-            color = ("#f9edcc" if light>.98 else "#d5e3f5" if light>.83 else
-                     METAL if light>.12 else "#8099c6" if light>-.65 else "#52648b")
+            color = ("#fff5b4" if light>.98 else "#ffe75c" if light>.83 else
+                     BODY_YELLOW if light>.12 else "#dca319" if light>-.65 else "#97641b")
             face = [near[i],far[i],far[i+1],near[i+1]]
             depth = sum(x*view.front+z*view.side for x,_,z in face)/4
             faces.append((depth, face, color))
-    faces.append((43*view.front, rings[-1][:-1], "#8ca5cc"))
+    faces.append((43*view.front, rings[-1][:-1], "#f3bd22"))
     for _,face,color in sorted(faces,key=lambda f:f[0]):
         view.shape(face,color)
     for z in (-1,1):
@@ -302,9 +303,9 @@ def frame(rider, phase, turn):
     wheel(view,44,-7.8,24,beat)
     wheel(view,44,7.8,24,beat)
     for side in (-1,1):
-        for h in (21,27):
+        for h, finish in ((21,METAL),(27,BODY_YELLOW)):
             path = [(22,h+bounce,side*14),(43,h-1,side*12)]
-            view.tube(path,[(INK,3.2),(METAL,2.15)])
+            view.tube(path,[(INK,3.2),(finish,2.15)])
         lamp(view,(39,48+bounce,side*4.4))
     result = view.image.resize(SIZE,Image.Resampling.LANCZOS)
     # Settle into the same centred frontal cel to avoid a twitch when the
