@@ -413,6 +413,7 @@ function tool(t, r) {
 function render(tick, out, camera) {
     const t = phase(tick), r = rig(t);
     ctx = out.getContext("2d");
+    if (!backdrop) ctx.clearRect(0, 0, out.width, out.height);
     ctx.save();
     if (camera) {
         const { x, y, zoom } = camera;
@@ -424,7 +425,7 @@ function render(tick, out, camera) {
     }
     ctx.lineJoin = ctx.lineCap = "round";
     ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(backdrop, 0, 0);
+    if (backdrop) ctx.drawImage(backdrop, 0, 0);
     const heat = pulse(t, 109, 131, 148, 196);
     ctx.drawImage(furnace, 70, 0, 1010, 1024, 1056 + 70 * .745, 210, 1010 * .745, 1024 * .745);
     for (const s of [[1, 1028, 916, 166, -20], [2, 1095, 917, 120, -12],
@@ -443,17 +444,38 @@ function render(tick, out, camera) {
     ctx.restore();
 }
 
+function desktopAtlas(dir) {
+    const name = "ore_shovel_tool", atlas = name + ".png";
+    const frameSize = [256, 152], columns = 15;
+    const [w, h] = frameSize;
+    const sheet = createCanvas(w * columns, h * Math.ceil(count / columns));
+    const painter = sheet.getContext("2d");
+    painter.imageSmoothingQuality = "high";
+    // Keep the boots on the desktop baseline and leave room above the koi.
+    const frame = createCanvas(width, width * h / w);
+    const camera = { x: width / 2, y: 490, zoom: 1 };
+    const frames = Array.from({ length: count }, (_, i) => i);
+    for (const tick of frames) {
+        render(tick, frame, camera);
+        painter.drawImage(frame, tick % columns * w, Math.floor(tick / columns) * h, w, h);
+    }
+    fs.writeFileSync(path.join(dir, atlas), sheet.toBuffer("image/png"));
+    return { name, atlas, frameSize, columns, frames, fps };
+}
+
 async function start() {
     [actor, furnace, gloves] = await Promise.all(["actor", "furnace", "gloves"]
         .map(name => loadImage(path.join(source, name + ".png"))));
-    makeStage();
     const [dir, mode, ...args] = process.argv.slice(2);
-    if (!dir || !["film", "grip", "proof", "still", "board", "check"].includes(mode)) {
-        throw new Error("Expected DIRECTORY and film, grip, proof, still, board or check");
+    if (!dir || !["film", "grip", "proof", "still", "board", "check", "atlas"].includes(mode)) {
+        throw new Error("Expected DIRECTORY and film, grip, proof, still, board, check or atlas");
     }
+    if (mode !== "atlas") makeStage();
     checkMotion();
     fs.mkdirSync(dir, { recursive: true });
-    if (mode === "film" || mode === "grip") {
+    if (mode === "atlas") {
+        console.log(JSON.stringify(desktopAtlas(dir)));
+    } else if (mode === "film" || mode === "grip") {
         await film(dir, args[0] || "ffmpeg", mode === "grip");
     } else if (mode === "board") {
         storyboard(dir);

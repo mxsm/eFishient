@@ -26,7 +26,7 @@ For an existing installation, launch `eFishient.exe` from its extracted folder. 
 - **Follow a session.** Click the eFishient tray icon. New sessions are checked by default. Leave a checked entry selected to follow it, or click an unchecked entry to show its character. For duplicate titles, match the ID suffix against the receiver's full `session` ID.
 - **Limit the number of pets.** Choose **最多显示的会话数** (maximum visible sessions) in the tray menu. The default is `0` for unlimited. With a limit, sessions waiting for input have priority, followed by working sessions.
 - **Preview an animation.** From the portable folder, run `.\eFishient.exe --demo` for an offline demo. In live mode, right-click a pet and choose **预览动作** (preview action). Select **跟随 Codex 会话** (follow Codex session) to return to live activity.
-- **Change the forge action.** For the Walklight character, open **本地工具动作** (local tool action) in the tray or character menu. Choose **打铁与火星** (hammer and sparks), **风箱炼铁** (bellows), or **每次随机** (choose randomly each time).
+- **Change the forge action.** For the Walklight character, open **本地工具动作** (local tool action) in the tray or character menu. Choose **打铁与火星** (hammer and sparks), **风箱炼铁** (bellows), **一铲鱼火** (ore shovel), or **每次随机** (choose randomly each time).
 
 ### Check the live receiver
 
