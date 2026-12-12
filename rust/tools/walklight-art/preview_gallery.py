@@ -143,7 +143,7 @@ def main():
             if name in STILLS:
                 cell = clip["frames"][STILLS[name]]
                 render_frame(atlas, page, cell).save(OUTPUT / f"{name}.png", optimize=True)
-            elif name == "bellows_tool":
+            elif name in ("bellows_tool", "ore_shovel_tool"):
                 # GIF delays are centiseconds. Use a 30 fps thumbnail for browsers;
                 # the pack and the HD video retain every 60 fps exposure.
                 save_gif(OUTPUT / f"{name}.gif", atlas, page, clip, 0, 30, size=tuple(page["frameSize"]))

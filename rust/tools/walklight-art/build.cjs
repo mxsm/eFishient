@@ -1,4 +1,4 @@
-// Run on Windows with Node, the .NET Framework SDK, and Python with Pillow and NumPy.
+// Run on Windows with Node and @napi-rs/canvas, the .NET Framework SDK, and Python with Pillow and NumPy.
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
@@ -131,17 +131,22 @@ try {
         { encoding: "utf8" }));
     result.push(bellows);
     add("bellows_tool", "风箱炼铁", "bellows_tool", bellows.frames.length, bellows.fps, true);
-    playback.localTools = [
-        { clip: slots["tool.local"], attention: combined, settle: playback.settles["tool.local"],
-            departure: playback.departures["tool.local"] },
-        { clip: "bellows_tool" },
-    ];
     const [ride, bank] = JSON.parse(execFileSync("python",
         ["-B", path.join(project, "concepts/source/tomahawk.py"), temp], { encoding: "utf8" }));
     result.push(ride, bank);
     add(ride.name, "战斧巡航", "working", ride.frames.length, ride.fps, true);
     add(bank.name, "战斧巡航 · 压弯折返", "working", bank.frames.length, bank.fps, false, "turn");
     playback.gaits.push({ clip: ride.name, turn: bank.name, entry: 0, rollDistance: 141 });
+    const shovel = JSON.parse(execFileSync(process.execPath,
+        [path.join(project, "concepts/source/ore_shovel.cjs"), temp, "atlas"], { encoding: "utf8" }));
+    result.push(shovel);
+    add(shovel.name, "一铲鱼火", shovel.name, shovel.frames.length, shovel.fps, true);
+    playback.localTools = [
+        { clip: slots["tool.local"], attention: combined, settle: playback.settles["tool.local"],
+            departure: playback.departures["tool.local"] },
+        { clip: bellows.name },
+        { clip: shovel.name },
+    ];
     const pages = [], clips = {};
     let decodedBytes = 0;
     for (const [i, take] of takes.entries()) {
@@ -167,7 +172,7 @@ try {
         clips[name] = { label: take.label, group, page: i, frames, fps: take.fps, loop: take.loop };
         if (take.mode === "seated") clips[name].countdown = seated.countdown;
     }
-    if (decodedBytes > 448 * 1024 * 1024) throw Error("Decoded pack exceeds 448 MiB: " + decodedBytes);
+    if (decodedBytes > 512 * 1024 * 1024) throw Error("Decoded pack exceeds 512 MiB: " + decodedBytes);
     fs.mkdirSync(destination, { recursive: true });
     for (const page of pages) fs.copyFileSync(path.join(temp, page.atlas), path.join(destination, page.atlas));
     const pack = { schemaVersion: 2, id: "walklight-full", name: "走走灯 · 完整动画", pages, slots, clips, playback };

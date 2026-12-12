@@ -18,7 +18,7 @@ const DELETED: &str = "lifecycle.deleted";
 const MANIFEST_LIMIT: u64 = 1024 * 1024;
 const PNG_FILE_LIMIT: u64 = 48 * 1024 * 1024;
 const PAGE_LIMIT: u64 = 64 * 1024 * 1024;
-const PACK_LIMIT: u64 = 448 * 1024 * 1024;
+const PACK_LIMIT: u64 = 512 * 1024 * 1024;
 const MAX_PAGES: usize = 64;
 
 #[derive(Deserialize)]
@@ -929,6 +929,50 @@ mod tests {
             assert_eq!(pack.needs_tool_fade(&m), id == "pump");
             previous = Some(id);
         }
+    }
+
+    #[test]
+    fn walklight_shuffles_in_the_shovel_and_finishes_the_scoop_after_input() {
+        use crate::motion::{Observation, ToolKind};
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/packs/walklight/pack.json");
+        let pack = Pack::load(&path).unwrap();
+        let mut motion = Motion::new();
+        let run = Observation::Running(ToolKind::Local);
+        let mut played = BTreeSet::new();
+        for _ in pack.local_tools() {
+            motion.observe(run);
+            let (id, phase) = pack.presentation(&motion).unwrap();
+            assert!(played.insert(id));
+            assert_eq!(phase, 0.0);
+            let (period, loops) = pack.timing(&motion);
+            assert!(loops);
+            if id == "ore_shovel_tool" {
+                assert_eq!(pack.clip_label(id), "一铲鱼火");
+                assert_eq!(pack.clip_group(id), "工具");
+                assert_eq!(pack.clips[id].fps, 60.0);
+                assert_eq!(period, 4.0);
+                motion.advance(1.0, |m| pack.timing(m));
+                motion.observe(Observation::AttentionWithLocalTool);
+                assert_eq!(pack.presentation(&motion).unwrap().0, "attention");
+                motion.advance(0.5, |m| pack.timing(m));
+                motion.observe(run);
+                assert_eq!(pack.presentation(&motion), Some((id, 0.375)));
+            }
+            motion.observe(Observation::Waiting);
+            motion.advance(period * (1.0 - motion.phase()) - 0.01, |m| pack.timing(m));
+            assert_eq!(pack.presentation(&motion).unwrap().0, id);
+            motion.advance(0.01, |m| pack.timing(m));
+            assert_eq!(motion.slot(), "waiting");
+            if id == "ore_shovel_tool" {
+                assert!(pack.needs_tool_fade(&motion));
+                assert_ne!(pack.presentation(&motion).unwrap().0, "settle_local");
+            }
+        }
+        assert_eq!(
+            played,
+            BTreeSet::from(["local_tool", "bellows_tool", "ore_shovel_tool"])
+        );
     }
 
     #[test]

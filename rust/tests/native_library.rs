@@ -136,7 +136,7 @@ fn picks_every_clip_in_native_window_and_approval_interrupts_preview() {
     let names = clip_names();
     assert_eq!(
         names.len(),
-        38,
+        39,
         "update the coverage count when adding original performances"
     );
     let mut demo = Exhibition::start("scenarios/showcase.json", 30000);
@@ -180,7 +180,12 @@ fn picks_every_clip_in_native_window_and_approval_interrupts_preview() {
     // Gallery previews use separate commands and do not exercise this path.
     demo.post(hwnd, WM_COMMAND, 1);
     last = resumed.ms;
-    for (command, expected) in [(33, "local_tool"), (34, "bellows_tool"), (33, "local_tool")] {
+    for (command, expected) in [
+        (33, "local_tool"),
+        (34, "bellows_tool"),
+        (35, "ore_shovel_tool"),
+        (33, "local_tool"),
+    ] {
         demo.post(hwnd, WM_COMMAND, command);
         let active = demo.next(|s| {
             s.ms > last

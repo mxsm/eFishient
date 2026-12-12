@@ -175,7 +175,7 @@ tbody tr:nth-child(even) { background: #f0eee4; }
 
 <p>这份记录用于给 eFishient Rust 桌面版增加 Codex 动画。以会话当前的工作状态为一级分类。一个场景可以有多个动画，供不同角色或同一角色轮换使用。每个 Codex 会话分别驱动自己的角色。子 Agent 的事件按 <code>agent_id</code> 归到子角色。</p>
 
-<p>当前两个内置角色包共有 <strong>46 个片段</strong>，走走灯 38 个，铜翼萤火 8 个。以下六类是开发记录的分类。桌面右键菜单仍按动画包自己的 <code>group</code> 显示。表中反引号内是可在清单中搜索的片段 ID，铜翼萤火的菜单也直接显示这些 ID。<a href="../../../assets/packs/walklight/pack.json">走走灯清单</a> · <a href="../../../assets/packs/brasswing.json">铜翼萤火清单</a> · <a href="../../../README.zh-CN.md#efishient-动作图鉴">中文动作图鉴</a></p>
+<p>当前两个内置角色包共有 <strong>47 个片段</strong>，走走灯 39 个，铜翼萤火 8 个。以下六类是开发记录的分类。桌面右键菜单仍按动画包自己的 <code>group</code> 显示。表中反引号内是可在清单中搜索的片段 ID，铜翼萤火的菜单也直接显示这些 ID。<a href="../../../assets/packs/walklight/pack.json">走走灯清单</a> · <a href="../../../assets/packs/brasswing.json">铜翼萤火清单</a> · <a href="../../../README.zh-CN.md#efishient-动作图鉴">中文动作图鉴</a></p>
 
 
     </div>
@@ -279,7 +279,7 @@ tbody tr:nth-child(even) { background: #f0eee4; }
 </div>
 <h2 id="工具执行">工具执行</h2>
 
-<p><strong>走走灯 5 个，铜翼萤火 2 个。</strong> 按工具接口识别本地或网络操作。例如 <code>exec_command</code>、<code>apply_patch</code> 属于本地，<code>web.run</code> 属于网络。即使用 shell 执行网络命令，桌面端看到的工具仍然是 shell，也会选本地动作。</p>
+<p><strong>走走灯 6 个，铜翼萤火 2 个。</strong> 按工具接口识别本地或网络操作。例如 <code>exec_command</code>、<code>apply_patch</code> 属于本地，<code>web.run</code> 属于网络。即使用 shell 执行网络命令，桌面端看到的工具仍然是 shell，也会选本地动作。</p>
 
 <div class="table-scroll" role="region" aria-labelledby="工具执行" tabindex="0">
 <table>
@@ -293,7 +293,7 @@ tbody tr:nth-child(even) { background: #f0eee4; }
 <tbody>
 <tr>
 <td>本地执行</td>
-<td>打铁与火星 <code>local_tool</code>、风箱炼铁 <code>bellows_tool</code></td>
+<td>打铁与火星 <code>local_tool</code>、风箱炼铁 <code>bellows_tool</code>、一铲鱼火 <code>ore_shovel_tool</code></td>
 <td>本地操作 <code>mend</code></td>
 </tr>
 <tr>
@@ -310,7 +310,7 @@ tbody tr:nth-child(even) { background: #f0eee4; }
 </table>
 
 </div>
-<p>走走灯执行工具时停在原地。托盘里的「本地工具动作」可以固定打铁、固定风箱或每次随机。同一段连续执行保持当前动作。正常回到思考时先播完当前一轮，打铁和发报各有收势片段，风箱用淡出衔接。<a href="../../../assets/design/walklight-actions/bellows_tool.mp4">风箱动作视频</a></p>
+<p>走走灯执行工具时停在原地。在托盘或角色菜单打开「本地工具动作」，可以固定使用打铁、拉风箱或铲矿，也可以选「每次随机」。随机模式下，每轮打乱三种动作的顺序，每段连续的本地执行只选一次。回到思考前先播完当前一轮，打铁和发报各有收势片段，拉风箱和铲矿则淡出。<a href="../../../assets/design/walklight-actions/bellows_tool.mp4">风箱动作视频</a> · <a href="../../../assets/design/walklight-actions/ore-shovel.mp4">一铲鱼火视频</a></p>
 
 <h2 id="等待用户">等待用户</h2>
 
@@ -340,7 +340,7 @@ tbody tr:nth-child(even) { background: #f0eee4; }
 </table>
 
 </div>
-<p>例如，测试仍在运行，同时 Codex 发起提问，走走灯可以边打铁边举手。如果只有测试命令本身在等批准，就只举手。风箱占用双手，遇到提问时先举手，解决后若工具仍在运行再恢复鼓风。<a href="../../../assets/design/walklight-forge-and-attention.gif">组合动作示例</a></p>
+<p>例如，测试仍在运行，同时 Codex 发起提问，走走灯可以边打铁边举手。如果只有测试命令本身在等批准，就只举手。拉风箱和铲矿都占用双手。遇到提问时先举手，回答后若工具仍在运行就恢复原动作。<a href="../../../assets/design/walklight-forge-and-attention.gif">组合动作示例</a></p>
 
 <h2 id="收工与退场">收工与退场</h2>
 
@@ -380,7 +380,7 @@ tbody tr:nth-child(even) { background: #f0eee4; }
 </table>
 
 </div>
-<p>组合动作「边打铁，边举手」复用举手退场。单独鼓风时确认会话已删除，走走灯使用通用的自然步退场。停止超时和确认删除是两种触发条件，可以复用同一份动画素材。</p>
+<p>组合动作「边打铁，边举手」复用举手退场。鼓风或铲矿时确认会话已删除，走走灯使用通用的自然步退场。停止超时和确认删除是两种触发条件，可以复用同一份动画素材。</p>
 
 <h2 id="连接状态">连接状态</h2>
 
@@ -452,21 +452,21 @@ tbody tr:nth-child(even) { background: #f0eee4; }
 <td><code>PreToolUse</code></td>
 <td><strong>已接入</strong></td>
 <td>工具即将执行，按工具名选择动作</td>
-<td>本地执行时<strong>打铁与火星</strong>或<strong>风箱炼铁</strong>，联网时<strong>发报与回波</strong>，未知工具用<a href="#普通工作">五种移动动作</a>。被动等待用<a href="#思考与等待">黄灯思考</a>，提问用<a href="#等待用户">举手提醒或边打铁，边举手</a></td>
+<td>本地执行时<strong>打铁与火星</strong>、<strong>风箱炼铁</strong>或<strong>一铲鱼火</strong>，联网时<strong>发报与回波</strong>，未知工具用<a href="#普通工作">五种移动动作</a>。被动等待用<a href="#思考与等待">黄灯思考</a>，提问用<a href="#等待用户">举手提醒或边打铁，边举手</a></td>
 <td>本地 <strong><code>mend</code></strong>，网络 <strong><code>signal</code></strong>，未知工具 <strong><code>hover</code></strong>，被动等待 <strong><code>sway</code></strong>，提问 <strong><code>flare</code></strong></td>
 </tr>
 <tr>
 <td><code>PermissionRequest</code></td>
 <td><strong>已接入</strong></td>
 <td>工具操作请求权限</td>
-<td><strong>举手提醒</strong>。若另有独立的本地工具仍在打铁，可<strong>边打铁，边举手</strong>。风箱遇到审批时先举手</td>
+<td><strong>举手提醒</strong>。若另有独立的本地工具仍在打铁，可<strong>边打铁，边举手</strong>。拉风箱或铲矿时先举手</td>
 <td><strong>闪亮提醒</strong> <code>flare</code></td>
 </tr>
 <tr>
 <td><code>PostToolUse</code></td>
 <td><strong>已接入</strong></td>
 <td>工具返回结果，重新判断该会话仍在执行的工具和待答问题</td>
-<td>正常回到思考时，<strong>打铁与火星 · 收势</strong>或<strong>发报与回波 · 收势</strong>，风箱淡出，接<a href="#思考与等待">黄灯思考</a>。仍有工作或问题时继续相应的<a href="#工具执行">工具动作</a>或<a href="#等待用户">举手动作</a></td>
+<td>正常回到思考时，<strong>打铁与火星 · 收势</strong>或<strong>发报与回波 · 收势</strong>，拉风箱和铲矿淡出，接<a href="#思考与等待">黄灯思考</a>。仍有工作或问题时继续相应的<a href="#工具执行">工具动作</a>或<a href="#等待用户">举手动作</a></td>
 <td>回到等待时<strong>轻摆</strong> <code>sway</code>。仍有任务时按类型用 <strong><code>mend</code></strong>、<strong><code>signal</code></strong> 或 <strong><code>hover</code></strong>，仍待回答用 <strong><code>flare</code></strong></td>
 </tr>
 <tr>
@@ -542,6 +542,11 @@ tbody tr:nth-child(even) { background: #f0eee4; }
 <td>2026-12-02</td>
 <td>建立 Codex 六类动作基线，收录走走灯 36 个和铜翼萤火 8 个片段</td>
 <td>代码基线 <code>5268cf7</code>，对照两个内置包和默认 Hook 注册清单</td>
+</tr>
+<tr>
+<td>2026-12-12</td>
+<td>走走灯新增本地工具动作「一铲鱼火」<code>ore_shovel_tool</code>，参与实时轮换，也可固定选择</td>
+<td>核对 <code>playback.localTools</code>、原生菜单切换、举手后恢复和循环结束后淡出</td>
 </tr>
 </tbody>
 </table>

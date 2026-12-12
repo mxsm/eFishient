@@ -41,9 +41,11 @@
 
 分件原画包括[角色与铲子](../source/ore-shovel/actor.png)、[前后手套](../source/ore-shovel/gloves.png)和[锅炉与矿石](../source/ore-shovel/furnace.png)。动画先画远侧手掌，再画贯穿两手的木柄，最后叠上弯曲的四指和拇指。起铲时指尖向杆身收紧约两像素。[送铲帧 F110](../source/ore-shovel/grip-110.png)是主视觉的姿势参考。
 
-原画使用内置 ImageGen 生成。[定稿提示词](../source/ore-shovel/prompts.json)记录了三张分件原画和主视觉的生成指令。早期参考图仅保留文字说明。[动画脚本](../../concepts/source/ore_shovel.cjs)控制关节、铲柄、矿石、火焰、火鲤和金鳞的运动。此版为独立动作设计，未更改桌宠的运行配置。
+原画使用内置 ImageGen 生成。[定稿提示词](../source/ore-shovel/prompts.json)记录了三张分件原画和主视觉的生成指令。早期参考图仅保留文字说明。[动画脚本](../../concepts/source/ore_shovel.cjs)控制关节、铲柄、矿石、火焰、火鲤和金鳞的运动。在 Rust 桌面版中，走走灯执行本地工具时会从「打铁与火星」「风箱炼铁」和「一铲鱼火」中随机选择。右键角色，在「本地工具动作」中选择「一铲鱼火」即可固定使用。
 
 ## 在 Windows 上复现
+
+桌面片段 `ore_shovel_tool` 使用同一套 240 帧动作。导出时去掉样片背景，保留炉火和金鳞的光晕，按每格 256 × 152 像素、每行 15 格写入[透明图集](../packs/walklight/ore_shovel_tool.png)。[完整动画包导出说明](../../rust/README.md#从源码构建和验证)
 
 从仓库根目录使用 Node.js 24 和 PowerShell 执行。输出写入 `dist/ore-shovel-preview`。分镜使用系统字体微软雅黑、Georgia 和 Consolas。
 
@@ -55,6 +57,7 @@ $env:NODE_PATH = (Resolve-Path "$out/node_modules").Path
 $ffmpeg = (Resolve-Path "$out/node_modules/@ffmpeg-installer/win32-x64/ffmpeg.exe").Path
 $scriptPath = 'concepts/source/ore_shovel.cjs'
 node $scriptPath $out check
+node $scriptPath $out atlas
 node $scriptPath $out film $ffmpeg
 node $scriptPath $out grip $ffmpeg
 node $scriptPath $out board
